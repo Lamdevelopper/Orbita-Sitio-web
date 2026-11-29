@@ -1,14 +1,9 @@
 import { env } from "cloudflare:workers";
 import { adminGuard } from "../../../lib/newsletter-service";
+import { EDITORIAL_MEDIA_EXTENSIONS, EDITORIAL_MEDIA_MAX_BYTES } from "../../../lib/editorial-contract";
 
 type Runtime = { MEDIA?: R2Bucket };
-const MAX_BYTES = 10 * 1024 * 1024;
-const extensions: Record<string, string> = {
-  "image/jpeg": "jpg",
-  "image/png": "png",
-  "image/webp": "webp",
-  "image/gif": "gif",
-};
+const extensions = EDITORIAL_MEDIA_EXTENSIONS;
 
 function hasImageSignature(bytes: Uint8Array, type: string) {
   if (type === "image/jpeg") return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
@@ -26,7 +21,7 @@ export async function POST(request: Request) {
   const file = (await request.formData()).get("file");
   if (!(file instanceof File) || !extensions[file.type])
     return Response.json({ error: "Usa una imagen JPG, PNG, WebP o GIF" }, { status: 400 });
-  if (file.size > MAX_BYTES)
+  if (file.size > EDITORIAL_MEDIA_MAX_BYTES)
     return Response.json({ error: "La imagen no puede exceder 10 MB" }, { status: 413 });
 
   const signature = new Uint8Array(await file.slice(0, 16).arrayBuffer());

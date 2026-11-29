@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 
 const NAV_LINKS = [
@@ -13,6 +13,18 @@ export function SiteHeader() {
   // El nav colapsa bajo 900px. Sin esto, Autores/Acerca/búsqueda quedaban
   // inalcanzables en móvil (antes se ocultaban con display:none).
   const [menuOpen, setMenuOpen] = useState(false);
+  const menuToggle = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!menuOpen) return;
+    const header = menuToggle.current?.closest("header");
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      setMenuOpen(false);
+      menuToggle.current?.focus();
+    }
+    header?.addEventListener("keydown", closeOnEscape);
+    return () => header?.removeEventListener("keydown", closeOnEscape);
+  }, [menuOpen]);
 
   return <>
     <div className="utility-bar"><span>Divulgación científica desde la comunidad universitaria</span><span>AAFI · Facultad de Ingeniería</span></div>
@@ -28,14 +40,15 @@ export function SiteHeader() {
         {NAV_LINKS.map((link) => (
           <Link key={link.href} href={link.href} onClick={() => setMenuOpen(false)}>{link.label}</Link>
         ))}
-        <Link href="/articulos" className="mobile-search-link" onClick={() => setMenuOpen(false)}>
+        <Link href="/articulos#article-query" className="mobile-search-link" onClick={() => setMenuOpen(false)}>
           Buscar artículos
         </Link>
       </nav>
       <div className="header-end">
-        <Link href="/articulos" className="search-link" aria-label="Buscar artículos">Buscar <span aria-hidden="true">↗</span></Link>
+        <Link href="/articulos#article-query" className="search-link" aria-label="Buscar artículos">Buscar <span aria-hidden="true">↗</span></Link>
         <button
           type="button"
+          ref={menuToggle}
           className="nav-toggle"
           aria-expanded={menuOpen}
           aria-controls="primary-nav"

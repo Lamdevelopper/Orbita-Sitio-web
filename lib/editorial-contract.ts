@@ -21,7 +21,7 @@ export const EDITORIAL_TIMEZONE = "America/Mexico_City";
 
 export const ARTICLE_LIMITS = {
   title: 180, slug: 180, body: 100_000, category: 80, dek: 420,
-  heroUrl: 1_000, caption: 500, tags: 12, tag: 80, seoTitle: 180, seoDescription: 320,
+  heroUrl: 1_000, caption: 500, tags: 12, tag: 80, seoTitle: 180, seoDescription: 320, sourceLabel: 300,
   readingMin: 1, readingMax: 90, readingDefault: 5,
   imageCount: 12, imageRef: 100, imageUrl: 1_000,
 } as const;
@@ -33,9 +33,24 @@ export const ARTICLE_DEFAULTS = {
 };
 
 export const AUTHOR_LIMITS = { name: 120, slug: 180, bio: 1_000, area: 160, avatarUrl: 1_000 } as const;
+export const EDITORIAL_MEDIA_EXTENSIONS: Readonly<Record<string, string>> = {
+  "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif",
+};
+export const EDITORIAL_MEDIA_MAX_BYTES = 10 * 1024 * 1024;
 export const EDITION_LIMITS = { title: 180, slug: 180, summary: 700, coverUrl: 1_000, coverAlt: 400, externalUrl: 1_000, pdfUrl: 1_000 } as const;
 export const PAGINATION_LIMITS = { default: 100, publicMax: 100, editorMax: 500, maxOffset: 1_000_000 } as const;
 export const PLACEMENT_LOCK = { scope: "homepage", leaseMs: 15_000, attempts: 20, retryDelayMs: 50 } as const;
+
+/** Cover palettes available to generated edition covers (see .cover-* in globals.css). */
+export const editionColors = ["blue", "red", "ink"] as const;
+export type EditionColor = typeof editionColors[number];
+export const EDITION_COLOR_LABELS: Record<EditionColor, string> = {
+  blue: "Azul", red: "Rojo", ink: "Tinta",
+};
+/** Presentation caps for public pages so homepage and article routes stay aligned. */
+export const DISPLAY_LIMITS = { featuredStripFallback: 3, homepageFeed: 8, relatedArticles: 2, homepageTopics: 6, articlePageSize: 24 } as const;
+/** Migration label for legacy articles without author metadata, not a real person. */
+export const FALLBACK_AUTHOR_NAME = "Equipo Órbita";
 
 export function isArticleStatus(value: unknown): value is ArticleStatus {
   return typeof value === "string" && articleStatuses.includes(value as ArticleStatus);
@@ -46,15 +61,48 @@ export function isCreatableArticleStatus(value: unknown): value is CreatableArti
 export function isHomepageSlot(value: unknown): value is HomepageSlot {
   return typeof value === "string" && homepageSlots.includes(value as HomepageSlot);
 }
+export function isEditionColor(value: unknown): value is EditionColor {
+  return typeof value === "string" && editionColors.includes(value as EditionColor);
+}
+
+/** `undefined` means the field was omitted, `null` clears back to automatic. */
+export function normalizeEditionColor(value: unknown): EditionColor | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null || value === "") return null;
+  return isEditionColor(value) ? value : undefined;
+}
 
 /** Pure slug normalization used for imported authors and article fallbacks. */
 export function editorialSlug(value: string, fallback: string) {
-  return value.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "") || fallback;
+  return editorialTextKey(value).replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "") || fallback;
+}
+
+/** Compare editorial labels while leaving their displayed spelling intact. */
+export function editorialTextKey(value: string) {
+  return value.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ");
 }
 
 export function boundedText(value: unknown, limit: number) {
   return typeof value === "string" ? value.trim().slice(0, limit) : "";
 }
+
+/**
+ * A scheduled article stores its go-live moment in `publishedAt` and becomes
+ * public once that moment passes, without a cron job. Every public read uses
+ * this rule (or its SQL twin `publicArticleFilter` in lib/cms.ts).
+ */
+export function isPubliclyVisible(status: string, publishedAt: Date | null, now = new Date()) {
+  return status === "published" || (status === "scheduled" && publishedAt !== null && publishedAt <= now);
+}
+
+/** Scheduled time sent by the admin as ISO with an explicit offset (the browser converts its local time). */
+export function parseScheduledAt(value: unknown): Date | null {
+  if (typeof value !== "string" || !/(Z|[+-]\d{2}:\d{2})$/.test(value)) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+export const SCHEDULED_AT_REQUIRED = "Indica la fecha y hora de publicación del artículo programado";
 
 /** Missing ranks append to the destination collection; zero is also treated as absent. */
 export function normalizeRank(value: unknown): number | undefined {

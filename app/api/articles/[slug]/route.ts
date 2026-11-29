@@ -3,12 +3,12 @@ import { getDb } from "../../../../db";
 import { articles, authors, editions } from "../../../../db/schema";
 import { checkSameOrigin, isEditor, routeError, validSlug } from "../../../../lib/api";
 import { archiveArticle, placeArticle } from "../../../../lib/editorial";
-import { ARTICLE_LIMITS, boundedText, isArticleStatus, isHomepageSlot, normalizeImages, normalizeRank, normalizeReadingMinutes, normalizeTags, parseOptionalId } from "../../../../lib/editorial-contract";
+import { ARTICLE_LIMITS, boundedText, isArticleStatus, isHomepageSlot, isPubliclyVisible, normalizeImages, normalizeRank, normalizeReadingMinutes, normalizeTags, parseOptionalId, parseScheduledAt, SCHEDULED_AT_REQUIRED } from "../../../../lib/editorial-contract";
 
 export async function GET(_: Request, { params }: { params: Promise<{ slug: string }> }) {
   try {
     const [row] = await getDb().select().from(articles).where(eq(articles.slug, (await params).slug)).limit(1);
-    if (!row || row.status !== "published") return Response.json({ error: "No encontrado" }, { status: 404 });
+    if (!row || !isPubliclyVisible(row.status, row.publishedAt)) return Response.json({ error: "No encontrado" }, { status: 404 });
     return Response.json({ article: row });
   } catch (error) { return routeError(error); }
 }
@@ -35,6 +35,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ sl
       title: ARTICLE_LIMITS.title, dek: ARTICLE_LIMITS.dek, body: ARTICLE_LIMITS.body,
       category: ARTICLE_LIMITS.category, heroUrl: ARTICLE_LIMITS.heroUrl, heroCaption: ARTICLE_LIMITS.caption,
       seoTitle: ARTICLE_LIMITS.seoTitle, seoDescription: ARTICLE_LIMITS.seoDescription,
+      sourceLabel: ARTICLE_LIMITS.sourceLabel,
     };
     for (const [key, limit] of Object.entries(fieldLimits)) {
       if (key in body) {
@@ -72,10 +73,23 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ sl
     if (isArticleStatus(body.status)) {
       if (body.status !== "archived") updates.status = body.status;
       if (body.status === "published" && existing.status !== "published") updates.publishedAt = new Date();
+      if (body.status === "scheduled") {
+        const scheduledAt = parseScheduledAt(body.publishedAt);
+        if (!scheduledAt) return Response.json({ error: SCHEDULED_AT_REQUIRED }, { status: 400 });
+        updates.publishedAt = scheduledAt;
+      }
+    }
+    // Editors may correct the date of a published story (e.g. historical print
+    // articles imported later). An empty value keeps the automatic date.
+    const nextStatus = isArticleStatus(body.status) ? body.status : existing.status;
+    if (nextStatus === "published" && body.publishedAt) {
+      const correctedAt = parseScheduledAt(body.publishedAt);
+      if (!correctedAt) return Response.json({ error: "Fecha de publicación inválida" }, { status: 400 });
+      updates.publishedAt = correctedAt;
     }
     const db = getDb();
     const originalMetadata: Record<string, unknown> = {};
-    for (const key of ["slug", "title", "dek", "body", "category", "heroUrl", "heroCaption", "seoTitle", "seoDescription", "authorId", "editionId", "readingMinutes", "images", "tags", "status", "publishedAt"]) {
+    for (const key of ["slug", "title", "dek", "body", "category", "heroUrl", "heroCaption", "seoTitle", "seoDescription", "sourceLabel", "authorId", "editionId", "readingMinutes", "images", "tags", "status", "publishedAt"]) {
       if (key in updates) originalMetadata[key] = (existing as unknown as Record<string, unknown>)[key];
     }
     await db.update(articles).set(updates).where(eq(articles.id, existing.id));

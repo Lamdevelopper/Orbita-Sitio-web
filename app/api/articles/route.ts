@@ -1,9 +1,10 @@
-import { count, desc, eq } from "drizzle-orm";
+import { and, count, desc, eq, lte } from "drizzle-orm";
 import { getDb } from "../../../db";
 import { articles, authors, editions } from "../../../db/schema";
 import { checkSameOrigin, isEditor, routeError, validSlug } from "../../../lib/api";
-import { isCreatableArticleStatus, isHomepageSlot, normalizeImages, normalizeRank, normalizeReadingMinutes, normalizeTags, boundedText, ARTICLE_LIMITS, PAGINATION_LIMITS, parseOptionalId, ARTICLE_DEFAULTS } from "../../../lib/editorial-contract";
+import { isCreatableArticleStatus, isHomepageSlot, normalizeImages, normalizeRank, normalizeReadingMinutes, normalizeTags, boundedText, ARTICLE_LIMITS, PAGINATION_LIMITS, parseOptionalId, ARTICLE_DEFAULTS, parseScheduledAt, SCHEDULED_AT_REQUIRED } from "../../../lib/editorial-contract";
 import { placeArticle } from "../../../lib/editorial";
+import { publicArticleFilter } from "../../../lib/cms";
 
 export async function GET(request: Request) {
   try {
@@ -17,12 +18,19 @@ export async function GET(request: Request) {
     const requestedOffset = Number(params.get("offset") || 0);
     const offset = Number.isFinite(requestedOffset) ? Math.min(Math.max(Math.floor(requestedOffset), 0), PAGINATION_LIMITS.maxOffset) : 0;
     const db = getDb();
+    if (includeDrafts) {
+      // Public reads already show due scheduled articles; persisting the state
+      // here keeps the editor's catalog truthful without a cron job.
+      const now = new Date();
+      await db.update(articles).set({ status: "published", updatedAt: now })
+        .where(and(eq(articles.status, "scheduled"), lte(articles.publishedAt, now)));
+    }
     const rows = includeDrafts
       ? await db.select().from(articles).orderBy(desc(articles.updatedAt)).limit(limit).offset(offset)
-      : await db.select().from(articles).where(eq(articles.status, "published")).orderBy(desc(articles.publishedAt)).limit(limit).offset(offset);
+      : await db.select().from(articles).where(publicArticleFilter()).orderBy(desc(articles.publishedAt)).limit(limit).offset(offset);
     const [{ total }] = includeDrafts
       ? await db.select({ total: count() }).from(articles)
-      : await db.select({ total: count() }).from(articles).where(eq(articles.status, "published"));
+      : await db.select({ total: count() }).from(articles).where(publicArticleFilter());
     return Response.json({ articles: rows, pagination: { limit, offset, total: Number(total), hasMore: offset + rows.length < Number(total) } });
   } catch (error) { return routeError(error); }
 }
@@ -49,6 +57,8 @@ export async function POST(request: Request) {
       return Response.json({ error: "Ubicación inválida" }, { status: 400 });
     }
     const status = isCreatableArticleStatus(body.status) ? body.status : ARTICLE_DEFAULTS.status;
+    const scheduledAt = status === "scheduled" ? parseScheduledAt(body.publishedAt) : null;
+    if (status === "scheduled" && !scheduledAt) return Response.json({ error: SCHEDULED_AT_REQUIRED }, { status: 400 });
     const homepageSlot = isHomepageSlot(body.homepageSlot) ? body.homepageSlot : ARTICLE_DEFAULTS.homepageSlot;
     const images = normalizeImages(body.images);
     if (!images) return Response.json({ error: "Imágenes inválidas" }, { status: 400 });
@@ -72,7 +82,8 @@ export async function POST(request: Request) {
       homepageSlot: "hidden", homepageRank: 0, status,
       readingMinutes: normalizeReadingMinutes(body.readingMinutes),
       seoTitle: boundedText(body.seoTitle, ARTICLE_LIMITS.seoTitle) || null, seoDescription: boundedText(body.seoDescription, ARTICLE_LIMITS.seoDescription) || null,
-      publishedAt: status === "published" ? now : null, createdAt: now, updatedAt: now,
+      sourceLabel: boundedText(body.sourceLabel, ARTICLE_LIMITS.sourceLabel) || null,
+      publishedAt: status === "published" ? now : scheduledAt, createdAt: now, updatedAt: now,
     }).returning();
     let placement;
     try {

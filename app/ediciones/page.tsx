@@ -20,7 +20,7 @@ export default async function EditionsPage() {
           <Link href={`/ediciones/${edition.slug}`} key={edition.slug}>
             {edition.coverImage ? (
               <div className={`edition-thumbnail edition-thumbnail-${edition.slug}`}>
-                <img src={edition.coverImage} alt={`Portada de Órbita ${edition.number}, ${edition.title}`} />
+                <img src={edition.coverImage} alt={`Portada de Órbita ${edition.number}, ${edition.title}`} loading="lazy" decoding="async" />
               </div>
             ) : (
               <div className={`cover cover-${edition.color}`}><span>ÓRBITA</span><strong>{edition.number}</strong><div className="cover-orbit" /><b className="cover-title">{edition.title}</b><small>REVISTA DE DIVULGACIÓN CIENTÍFICA</small></div>

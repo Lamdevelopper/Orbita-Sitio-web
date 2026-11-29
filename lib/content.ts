@@ -1,3 +1,5 @@
+import { cache } from "react";
+
 export type Article = {
   slug: string;
   category: string;
@@ -55,19 +57,17 @@ export const staticAuthors = _staticAuthors;
 
 import { logError } from "./log";
 
-/** Articulos: CMS primero, fallback a datos estaticos si la DB no responde. */
+/** Public archive, with a CMS row taking precedence over its static counterpart in any state. */
 export async function getArticles() {
-  try {
-    const managed = await cmsArticles();
-    return managed.length ? managed : _staticArticles;
-  }
-  catch (error) { logError("getArticles", error); return _staticArticles; }
+  const snapshot = await cmsSnapshot();
+  return [...snapshot.articles, ..._staticArticles.filter((article) => !snapshot.managedSlugs.has(article.slug))];
 }
 
-export async function getArticle(slug: string) {
-  try { return await cmsArticle(slug) ?? _staticArticles.find(a => a.slug === slug) ?? null; }
-  catch (error) { logError("getArticle", error); return _staticArticles.find(a => a.slug === slug) ?? null; }
-}
+// Metadata and the article page read the same result within one render.
+export const getArticle = cache(async (slug: string) => {
+  const managed = await cmsArticle(slug);
+  return managed === undefined ? _staticArticles.find((article) => article.slug === slug) ?? null : managed;
+});
 
 export async function getEditions() {
   try {

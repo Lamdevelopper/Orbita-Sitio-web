@@ -3,15 +3,15 @@ import { getDb } from "../../../../db";
 import { articles, authors, editions } from "../../../../db/schema";
 import { isEditor, routeError } from "../../../../lib/api";
 import { staticEditions, staticArticles } from "../../../../lib/content";
-import { ARTICLE_LIMITS, EDITION_LIMITS, editorialSlug, parseEditionNumber } from "../../../../lib/editorial-contract";
+import { placeArticle } from "../../../../lib/editorial";
+import { publicationKey } from "../../../../lib/recent-articles";
+import { ARTICLE_LIMITS, EDITION_LIMITS, FALLBACK_AUTHOR_NAME, editorialSlug, isEditionColor, parseEditionNumber } from "../../../../lib/editorial-contract";
 
 // Only used when a legacy static article has no author metadata. This is a
 // migration label, not a claim about a real person; profile fields stay empty.
-const SEEDED_AUTHOR_FALLBACK = "Equipo Órbita";
-
 async function getOrCreateAuthor(name: string) {
   const db = getDb();
-  const clean = name.trim() || SEEDED_AUTHOR_FALLBACK;
+  const clean = name.trim() || FALLBACK_AUTHOR_NAME;
   const slug = editorialSlug(clean, "equipo-orbita");
   const [existing] = await db.select().from(authors).where(eq(authors.slug, slug)).limit(1);
   if (existing) return existing.id;
@@ -26,6 +26,8 @@ function bodyToMarkdown(body: typeof staticArticles[number]["body"]): string {
     if (section.heading) lines.push("## " + section.heading);
     if (section.paragraphs.length > 0) lines.push(section.paragraphs.join("\n\n"));
     if (section.quote) lines.push("> " + section.quote);
+    // Legacy inline syntax read by articleSections(); keeps interior figures after migration.
+    if (section.image) lines.push(`[IMAGEN ${section.image.url}${section.image.caption ? " | " + section.image.caption : ""}]`);
     return lines.join("\n");
   }).join("\n\n");
 }
@@ -56,7 +58,8 @@ async function editionMigrationStatus() {
 
 export async function GET(request: Request) {
   if (!isEditor(request)) return Response.json({ error: "No autorizado" }, { status: 401 });
-  try { return Response.json(await migrationStatus()); }
+  // Also the admin's health probe: a failure here means public pages are on the static fallback.
+  try { return Response.json({ articles: await migrationStatus(), editions: await editionMigrationStatus() }); }
   catch (error) { return routeError(error); }
 }
 
@@ -66,7 +69,6 @@ export async function POST(request: Request) {
     const db = getDb();
     const results: string[] = [];
     let imported = 0; let skipped = 0;
-    const rankBySlot = new Map<"featured" | "feed", number>();
 
     for (const article of staticArticles) {
       const [existing] = await db.select({ id: articles.id }).from(articles).where(eq(articles.slug, article.slug)).limit(1);
@@ -74,28 +76,34 @@ export async function POST(request: Request) {
 
       const authorId = await getOrCreateAuthor(article.author);
       const now = new Date();
-      const homepageSlot = article.featured ? "featured" : "feed";
-      const homepageRank = (rankBySlot.get(homepageSlot) ?? 0) + 1;
-      rankBySlot.set(homepageSlot, homepageRank);
-      await db.insert(articles).values({
+      // The archive's own date keeps migrated history out of "recently published".
+      const dateKey = publicationKey(article);
+      // Editions are migrated first (PUT); keep the print-edition relation so edition pages stay populated.
+      const [edition] = article.edition
+        ? await db.select({ id: editions.id }).from(editions).where(eq(editions.slug, article.edition)).limit(1)
+        : [];
+      const [created] = await db.insert(articles).values({
         title: article.title.slice(0, ARTICLE_LIMITS.title),
         slug: article.slug,
         body: bodyToMarkdown(article.body).slice(0, ARTICLE_LIMITS.body),
         category: article.category.slice(0, ARTICLE_LIMITS.category),
         dek: article.dek.slice(0, ARTICLE_LIMITS.dek),
         authorId,
+        editionId: edition?.id ?? null,
         heroUrl: article.image || null,
         heroCaption: article.imageCaption || null,
-        homepageSlot,
-        homepageRank,
+        homepageSlot: "hidden",
+        homepageRank: 0,
         status: "published",
         readingMinutes: Math.max(ARTICLE_LIMITS.readingMin, Math.min(ARTICLE_LIMITS.readingMax, article.readingMinutes)),
-        publishedAt: now,
+        publishedAt: dateKey ? new Date(dateKey) : now,
         createdAt: now,
         updatedAt: now,
         images: [],
         tags: [],
-      });
+      }).returning({ id: articles.id });
+      // Appends to the slot without colliding with ranks editors already set.
+      await placeArticle(created.id, article.featured ? "featured" : "feed");
       imported++;
       results.push(article.slug);
     }
@@ -128,6 +136,7 @@ export async function PUT(request: Request) {
         summary: edition.summary.slice(0, EDITION_LIMITS.summary),
         coverUrl: edition.coverImage || null,
         externalUrl: edition.externalUrl || null,
+        color: isEditionColor(edition.color) ? edition.color : null,
         publishedAt,
         createdAt: new Date(),
       });

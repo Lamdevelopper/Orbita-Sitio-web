@@ -36,6 +36,27 @@
       "when": 1787097600000,
       "tag": "0006_editorial_locks",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1787529600000,
+      "tag": "0007_edition_color",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1794895200000,
+      "tag": "0008_editorial_title_erratum",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1795996800000,
+      "tag": "0009_article_source_label",
+      "breakpoints": true
     }
   ]
 }

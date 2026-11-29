@@ -87,6 +87,14 @@ export function newsArticleJsonLd(article: Article, canonicalPath: string) {
   };
 }
 
+/**
+ * Serialize JSON-LD for an inline <script>. Escaping "<" keeps editorial text
+ * such as "</script>" from closing the tag and breaking (or injecting into) the page.
+ */
+export function jsonLdHtml(data: unknown) {
+  return JSON.stringify(data).replace(/</g, "\\u003c");
+}
+
 export function breadcrumbJsonLd(items: Array<{ name: string; path: string }>) {
   return {
     "@context": "https://schema.org",

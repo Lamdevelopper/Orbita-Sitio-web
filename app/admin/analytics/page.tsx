@@ -90,7 +90,7 @@ export default async function AnalyticsDashboard({ searchParams }: { searchParam
   }
 
   const [totalsRows, dailyRows, articleRows, sourceRows, eventRows, articleOptions, eventOptions, returningRows, secondStoryRows] = await Promise.all([
-    db.all(sql<TotalsRow>`SELECT
+    db.all<TotalsRow>(sql<TotalsRow>`SELECT
       COUNT(*) AS events,
       COUNT(DISTINCT CASE WHEN event_name = 'page_viewed' THEN anonymous_id END) AS readers,
       COUNT(DISTINCT CASE WHEN event_name = 'page_viewed' THEN session_id END) AS sessions,
@@ -99,13 +99,13 @@ export default async function AnalyticsDashboard({ searchParams }: { searchParam
       COUNT(DISTINCT CASE WHEN event_name = 'article_90_percent' AND article_slug IS NOT NULL THEN anonymous_id END) AS completions,
       COUNT(DISTINCT CASE WHEN event_name IN ('share_clicked', 'link_copied') THEN session_id END) AS shares
       FROM audience_events WHERE ${where}`),
-    db.all(sql<DailyRow>`SELECT
+    db.all<DailyRow>(sql<DailyRow>`SELECT
       strftime('%Y-%m-%d', occurred_at / 1000, 'unixepoch') AS day,
       SUM(CASE WHEN event_name = 'page_viewed' THEN 1 ELSE 0 END) AS pageViews,
       COUNT(DISTINCT CASE WHEN event_name = 'active_read_30_seconds' THEN session_id END) AS meaningfulReads
       FROM audience_events WHERE ${where}
       GROUP BY day ORDER BY day ASC`),
-    db.all(sql<ArticleRow>`SELECT
+    db.all<ArticleRow>(sql<ArticleRow>`SELECT
       article_slug AS articleSlug,
       SUM(CASE WHEN event_name = 'page_viewed' THEN 1 ELSE 0 END) AS pageViews,
       COUNT(DISTINCT anonymous_id) AS readers,
@@ -114,18 +114,18 @@ export default async function AnalyticsDashboard({ searchParams }: { searchParam
       SUM(CASE WHEN event_name IN ('share_clicked', 'link_copied') THEN 1 ELSE 0 END) AS shares
       FROM audience_events WHERE ${where} AND article_slug IS NOT NULL
       GROUP BY article_slug ORDER BY pageViews DESC LIMIT ${PAGINATION_LIMITS.default}`),
-    db.all(sql<SourceRow>`SELECT COALESCE(NULLIF(referrer_host, ''), 'Directo') AS source, COUNT(*) AS visits
+    db.all<SourceRow>(sql<SourceRow>`SELECT COALESCE(NULLIF(referrer_host, ''), 'Directo') AS source, COUNT(*) AS visits
       FROM audience_events WHERE ${where} AND event_name = 'page_viewed'
       GROUP BY source ORDER BY visits DESC LIMIT 8`),
-    db.all(sql<EventRow>`SELECT id, event_name AS eventName, article_slug AS articleSlug, path, referrer_host AS referrerHost, occurred_at AS occurredAt
+    db.all<EventRow>(sql<EventRow>`SELECT id, event_name AS eventName, article_slug AS articleSlug, path, referrer_host AS referrerHost, occurred_at AS occurredAt
       FROM audience_events WHERE ${where} ORDER BY occurred_at DESC LIMIT ${PAGINATION_LIMITS.publicMax}`),
-    db.all(sql<OptionRow>`SELECT DISTINCT article_slug AS value FROM audience_events WHERE occurred_at >= ${since} AND article_slug IS NOT NULL ORDER BY value`),
-    db.all(sql<OptionRow>`SELECT DISTINCT event_name AS value FROM audience_events WHERE occurred_at >= ${since} ORDER BY value`),
-    db.all(sql<CountRow>`SELECT COUNT(*) AS value FROM (
+    db.all<OptionRow>(sql<OptionRow>`SELECT DISTINCT article_slug AS value FROM audience_events WHERE occurred_at >= ${since} AND article_slug IS NOT NULL ORDER BY value`),
+    db.all<OptionRow>(sql<OptionRow>`SELECT DISTINCT event_name AS value FROM audience_events WHERE occurred_at >= ${since} ORDER BY value`),
+    db.all<CountRow>(sql<CountRow>`SELECT COUNT(*) AS value FROM (
       SELECT anonymous_id FROM audience_events WHERE ${where}
       GROUP BY anonymous_id HAVING COUNT(DISTINCT session_id) > 1
     )`),
-    db.all(sql<CountRow>`SELECT COUNT(*) AS value FROM (
+    db.all<CountRow>(sql<CountRow>`SELECT COUNT(*) AS value FROM (
       SELECT session_id FROM audience_events WHERE ${where} AND event_name = 'page_viewed' AND article_slug IS NOT NULL
       GROUP BY session_id HAVING COUNT(DISTINCT article_slug) > 1
     )`),

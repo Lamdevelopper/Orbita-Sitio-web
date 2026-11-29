@@ -38,11 +38,9 @@
   el admin y las API usan `cms.ts` directamente.
 - `cms.ts` obtiene `authors.slug` junto al nombre para construir bylines
   enlazables. Un CMS sin hero usa `/og.jpg` como neutral; sin edición enlazada
-  conserva `edition: ""` y no inventa una ruta `en-preparacion`. Las versiones
-  recompuestas de corazón y mecánica cuántica se aplican después del mapeo de
-  relaciones, conservando su autor CMS pero forzando cuerpo, imágenes y edición
-  impresa canónica (No. 9 y No. 2) cuando las filas históricas tienen OCR o IDs
-  de edición incorrectos.
+  conserva `edition: ""` y no inventa una ruta `en-preparacion`. Los artículos recompuestos de corazón y
+  mecánica cuántica ya están corregidos en D1 y no hay sustituciones por slug;
+  `sourceLabel` sale de la columna `source_label`.
 - `cmsEditions` y `cmsEdition` cargan los slugs de artículos publicados por
   `editionId` en consultas agrupadas, y el color de una portada generada se
   deriva determinísticamente del número.

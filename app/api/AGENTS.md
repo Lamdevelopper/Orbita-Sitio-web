@@ -39,6 +39,9 @@ Las newsletters usan revisiones: autosave incrementa `revision` y anula `testedR
 - `POST /api/submissions/save` persiste el articulo: inserta en estado `hidden`
   y luego llama a `placeArticle()` para respetar un unico hero y ranks contiguos.
   Devuelve `displacedHeroCount` y `displacedHeroSlugs` para el feedback del admin.
+- El importador vincula un `authorId` registrado. Para clientes antiguos, solo
+  se resuelve `author` si identifica exactamente un perfil tras normalizar la
+  escritura. Un slug repetido devuelve 409.
 - Ambas rutas requieren `isEditor` y fallan cerrado sin autorizacion.
 
 # API automation (Codex)
@@ -58,6 +61,12 @@ Las newsletters usan revisiones: autosave incrementa `revision` y anula `testedR
 
 # API seed editorial
 
+- `GET /api/admin/seed` devuelve `{ articles, editions }` con pendientes por
+  migrar y sirve como sonda de salud de D1 para `components/admin/CmsHealth.tsx`.
+- `POST` conserva la fecha original, las imágenes interiores y la edición de
+  cada artículo, y lo coloca con `placeArticle()`; ver `docs/publicacion-de-articulos.md`.
+- Los artículos `scheduled` exigen `publishedAt` ISO con zona y son públicos
+  cuando llega esa hora (`isPubliclyVisible` / `publicArticleFilter`).
 - `POST /api/admin/seed` importa solo contenido estático existente y conserva
   rangos por slot en orden de importación; no usa un rango fijo para todas las
   filas.

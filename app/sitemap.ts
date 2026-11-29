@@ -1,6 +1,6 @@
 import type { MetadataRoute } from "next";
 import { SITE_URL } from "../lib/site-config";
-import { getArticles, getEditions, staticArticles } from "../lib/content";
+import { getArticles, getEditions } from "../lib/content";
 import { monthYearToIso } from "../lib/seo";
 
 /**
@@ -14,11 +14,10 @@ function articleLastmod(article: { publishedAt?: string; published: string }): s
 }
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const cmsArticles = await getArticles();
-  const allEditions = await getEditions();
+  const [articles, allEditions] = await Promise.all([getArticles(), getEditions()]);
 
   const contentDates = [
-    ...cmsArticles.map(articleLastmod),
+    ...articles.map(articleLastmod),
     ...allEditions.map((edition) => edition.publishedAt?.slice(0, 10) ?? edition.year),
   ].filter((date): date is string => Boolean(date));
   const sectionsLastmod = contentDates.sort().at(-1);
@@ -30,11 +29,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     ...(sectionsLastmod ? { lastModified: sectionsLastmod } : {}),
   }));
 
-  // CMS articles (primary) + static fallback (deduplicated)
-  const seenSlugs = new Set<string>();
-  for (const article of [...cmsArticles, ...staticArticles]) {
-    if (seenSlugs.has(article.slug)) continue;
-    seenSlugs.add(article.slug);
+  for (const article of articles) {
     const lastModified = articleLastmod(article);
     urls.push({ url: `${SITE_URL}/articulos/${article.slug}`, ...(lastModified ? { lastModified } : {}) });
   }

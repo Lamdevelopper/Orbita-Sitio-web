@@ -7,7 +7,7 @@ import { CookieConsent } from "../components/CookieConsent";
 import { Analytics } from "../components/Analytics";
 import { cn } from "@/lib/utils";
 import { SITE_URL, SITE_NAME, SITE_DESCRIPTION } from "../lib/site-config";
-import { siteJsonLd } from "../lib/seo";
+import { jsonLdHtml, siteJsonLd } from "../lib/seo";
 
 const inter = Inter({subsets:['latin'],variable:'--font-sans'});
 const serif = Newsreader({
@@ -54,7 +54,7 @@ export default function RootLayout({
         <SiteHeader/><main id="contenido">{children}</main><SiteFooter/><CookieConsent/><Analytics/>
         <script
           type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(siteJsonLd()) }}
+          dangerouslySetInnerHTML={{ __html: jsonLdHtml(siteJsonLd()) }}
         />
       </body>
     </html>

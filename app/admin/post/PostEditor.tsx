@@ -1,199 +1,372 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import Link from "next/link";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   ARTICLE_DEFAULTS, ARTICLE_LIMITS, ARTICLE_STATUS_LABELS, HOMEPAGE_SLOT_LABELS,
+  EDITORIAL_MEDIA_EXTENSIONS, EDITORIAL_MEDIA_MAX_BYTES, editorialSlug, editorialTextKey,
   creatableArticleStatuses, homepageSlots, isCreatableArticleStatus, isHomepageSlot,
-  normalizeReadingMinutes, normalizeTags,
   type CreatableArticleStatus, type HomepageSlot,
 } from "../../../lib/editorial-contract";
+import { articleSections, parseSubmission, type ParsedSubmission } from "../../../lib/submission";
+import { ArticlePreview } from "../../../components/ArticleText";
+import { localDateTimeValue } from "../../../components/admin/types";
 
-type ImageRef = { ref: string; fileName: string; caption?: string };
-type ParsedSubmission = {
-  title: string; author: string; category: string; dek: string; edition?: string;
-  readingMinutes?: number; body: string; images: ImageRef[];
-};
-type Edition = { id: number; number: number; title: string };
+type Author = { id: number; name: string };
+type Edition = { id: number; number: number; title: string; slug: string };
+type SelectedImage = { file: File; preview: string };
+const acceptImages = Object.keys(EDITORIAL_MEDIA_EXTENSIONS).join(",");
 
-function escapeHtml(value: string) {
-  return value.replace(/[&<>"']/g, (character) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-  })[character] ?? character);
+async function readResponse(response: Response) {
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || "No se pudo completar la operación.");
+  return data;
 }
 
-function revokePreviewUrl(url: string) {
-  if (url.startsWith("blob:")) URL.revokeObjectURL(url);
+function matchingEdition(label: string | undefined, editions: Edition[]) {
+  if (!label) return;
+  const key = editorialTextKey(label);
+  // Historical submissions also use labels such as "No. 2 · Agosto 2025".
+  const number = key.match(/^(?:no\.?\s*)?(\d+)(?:\s*·|$)/)?.[1];
+  return editions.find((edition) =>
+    editorialTextKey(edition.slug) === key || editorialTextKey(edition.title) === key || edition.number === Number(number),
+  );
 }
 
-function parseBodyHtml(body: string, imageUrls: Map<string, string>, images: ImageRef[], captions: Map<string, string>): string {
-  // Escape the submission before adding the small HTML subset used by preview.
-  let html = escapeHtml(body);
-  for (const img of images) {
-    const marker = "{{IMG:" + img.ref.replace(/^IMAGEN /, "") + "}}";
-    const url = imageUrls.get(img.ref);
-    const cap = captions.get(img.ref) ?? img.caption ?? "";
-    if (url) {
-      html = html.split(marker).join('<figure><img src="' + escapeHtml(url) + '" alt="' + escapeHtml(cap || img.fileName) + '" />' + (cap ? '<figcaption>' + escapeHtml(cap) + '</figcaption>' : '') + '</figure>');
-    } else {
-      html = html.split(marker).join('<div class="post-placeholder"><span>[IMG]</span> ' + escapeHtml(img.fileName) + '</div>');
-    }
-  }
-  const lines = html.split("\n"); let out = ""; let para = false;
-  for (const line of lines) {
-    if (line.startsWith("## ")) { if (para) { out += "</p>"; para = false; } out += "<h2>" + line.slice(3) + "</h2>"; }
-    else if (line.startsWith("> ")) { if (para) { out += "</p>"; para = false; } out += "<blockquote><p>" + line.slice(2) + "</p></blockquote>"; }
-    else if (line.trim() === "") { if (para) { out += "</p>"; para = false; } }
-    else { if (!para) { out += "<p>"; para = true; } out += line + "\n"; }
-  }
-  if (para) out += "</p>"; return out;
+function filenameKey(filename: string) {
+  return (filename.split(/[/\\]/).at(-1) ?? "").trim().normalize("NFC").toLowerCase();
 }
 
 export function PostEditor({ email }: { email: string }) {
   const [text, setText] = useState("");
+  const [filename, setFilename] = useState("");
+  const [previewedText, setPreviewedText] = useState("");
   const [submission, setSubmission] = useState<ParsedSubmission | null>(null);
-  const [imageFiles, setImageFiles] = useState<Map<string, File>>(new Map());
-  const [imageUrls, setImageUrls] = useState<Map<string, string>>(new Map());
-  const [imageCaptions, setImageCaptions] = useState<Map<string, string>>(new Map());
-  const [heroFile, setHeroFile] = useState<File | null>(null);
-  const [heroUrl, setHeroUrl] = useState("");
-  const [heroCaption, setHeroCaption] = useState("");
-  const [readingMinutes, setReadingMinutes] = useState<number>(ARTICLE_DEFAULTS.readingMinutes);
-  const [editionId, setEditionId] = useState("");
-  const [homepageSlot, setHomepageSlot] = useState<HomepageSlot>(ARTICLE_DEFAULTS.homepageSlot);
-  // New imports append to Feed by default; editors can still choose a rank.
-  // Empty rank means append; the API owns the final contiguous rank.
-  const [homepageRank, setHomepageRank] = useState<number | undefined>(undefined);
-  const [status, setStatus] = useState<CreatableArticleStatus>(ARTICLE_DEFAULTS.status);
-  const [message, setMessage] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [title, setTitle] = useState("");
+  const [slug, setSlug] = useState("");
+  const [authorId, setAuthorId] = useState<string>();
+  const [authors, setAuthors] = useState<Author[]>([]);
   const [editions, setEditions] = useState<Edition[]>([]);
+  const [catalogState, setCatalogState] = useState<"loading" | "ready" | "error">("loading");
+  const [editionChoice, setEditionChoice] = useState<string>();
+  const [imageFiles, setImageFiles] = useState(new Map<string, SelectedImage>());
+  const [captions, setCaptions] = useState(new Map<string, string>());
+  const [hero, setHero] = useState<SelectedImage>();
+  const [heroCaption, setHeroCaption] = useState("");
+  const [readingMinutes, setReadingMinutes] = useState<string>(String(ARTICLE_DEFAULTS.readingMinutes));
+  const [homepageSlot, setHomepageSlot] = useState<HomepageSlot>(ARTICLE_DEFAULTS.homepageSlot);
+  const [homepageRank, setHomepageRank] = useState("");
+  const [status, setStatus] = useState<CreatableArticleStatus>(ARTICLE_DEFAULTS.status);
+  // ISO instant chosen for a scheduled article; the server rejects scheduled saves without it.
+  const [scheduledAt, setScheduledAt] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const [progress, setProgress] = useState("");
+  const [savedSlug, setSavedSlug] = useState("");
+  const [savedStatus, setSavedStatus] = useState<CreatableArticleStatus>(ARTICLE_DEFAULTS.status);
+  const [busy, setBusy] = useState(false);
+  const previewUrls = useRef(new Set<string>());
+  const uploaded = useRef(new WeakMap<File, string>());
+  const fileRead = useRef(0);
 
   useEffect(() => {
-    fetch("/api/editions?scope=all").then(r => r.json()).then(d => setEditions(d.editions || [])).catch(() => {});
+    if (catalogState !== "loading") return;
+    const controller = new AbortController();
+    const options = { signal: controller.signal };
+    Promise.all([
+      fetch("/api/authors?scope=all", options).then(readResponse),
+      fetch("/api/editions?scope=all", options).then(readResponse),
+    ]).then(([authorData, editionData]) => {
+      if (controller.signal.aborted) return;
+      setAuthors(authorData.authors ?? []);
+      setEditions(editionData.editions ?? []);
+      setCatalogState("ready");
+    }).catch(() => {
+      if (!controller.signal.aborted) setCatalogState("error");
+    });
+    return () => controller.abort();
+  }, [catalogState]);
+
+  useEffect(() => {
+    const urls = previewUrls.current;
+    return () => urls.forEach((url) => URL.revokeObjectURL(url));
   }, []);
 
-  const handleFileLoad = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]; if (!file) return;
-    const reader = new FileReader(); reader.onload = () => setText(reader.result as string);
-    reader.readAsText(file); e.target.value = "";
-  }, []);
+  function release(image: SelectedImage | undefined) {
+    if (!image) return;
+    URL.revokeObjectURL(image.preview);
+    previewUrls.current.delete(image.preview);
+  }
 
-  const handlePreview = useCallback(async () => {
-    if (!text.trim()) { setMessage("Pega o carga un texto antes de previsualizar."); return; }
-    setBusy(true); setMessage("");
+  function selectImage(file: File) {
+    if (!Object.hasOwn(EDITORIAL_MEDIA_EXTENSIONS, file.type) || file.size > EDITORIAL_MEDIA_MAX_BYTES) {
+      setError(`${file.name}: usa JPG, PNG, WebP o GIF de hasta ${EDITORIAL_MEDIA_MAX_BYTES / 1024 ** 2} MB.`);
+      return;
+    }
+    const preview = URL.createObjectURL(file);
+    previewUrls.current.add(preview);
+    return { file, preview };
+  }
+
+  async function loadText(file: File | undefined) {
+    if (!file) return;
+    setError("");
+    const request = ++fileRead.current;
     try {
-      const res = await fetch("/api/submissions/parse", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text }) });
-      const data = await res.json(); if (!res.ok) throw new Error(data.error || "Error al analizar");
-      revokePreviewUrl(heroUrl);
-      imageUrls.forEach(revokePreviewUrl);
-      setHeroFile(null); setHeroUrl(""); setHeroCaption(""); setEditionId("");
-      setHomepageSlot(ARTICLE_DEFAULTS.homepageSlot); setHomepageRank(undefined); setStatus(ARTICLE_DEFAULTS.status);
-      setSubmission(data.submission);
-      setReadingMinutes(normalizeReadingMinutes(data.submission.readingMinutes));
-      const capMap = new Map<string, string>();
-      for (const img of data.submission.images || []) { if (img.caption) capMap.set(img.ref, img.caption); }
-      setImageCaptions(capMap); setImageFiles(new Map()); setImageUrls(new Map());
-    } catch (err) { setMessage(err instanceof Error ? err.message : "No se pudo analizar"); setSubmission(null); }
-    finally { setBusy(false); }
-  }, [text, heroUrl, imageUrls]);
+      const source = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
+      if (request !== fileRead.current) return;
+      setText(source);
+      setFilename(file.name);
+      preview(source);
+    } catch {
+      if (request === fileRead.current) setError(`No se pudo leer ${file.name}. Guarda la plantilla como texto UTF-8.`);
+    }
+  }
 
-  const handleHeroSelect = useCallback((file: File) => {
-    revokePreviewUrl(heroUrl);
-    setHeroFile(file); setHeroUrl(URL.createObjectURL(file));
-  }, [heroUrl]);
-
-  const handleImageSelect = useCallback((ref: string, file: File) => {
-    revokePreviewUrl(imageUrls.get(ref) || "");
-    setImageFiles(prev => { const n = new Map(prev); n.set(ref, file); return n; });
-    setImageUrls(prev => { const n = new Map(prev); n.set(ref, URL.createObjectURL(file)); return n; });
-  }, [imageUrls]);
-
-  const uploadToMedia = useCallback(async (file: File): Promise<string> => {
-    const fd = new FormData(); fd.append("file", file);
-    const res = await fetch("/api/media", { method: "POST", body: fd });
-    const d = await res.json(); if (!res.ok) throw new Error(d.error || "No se pudo subir");
-    return d.url as string;
-  }, []);
-
-  const handlePublish = useCallback(async () => {
-    if (!submission) return; setBusy(true); setMessage("");
+  function preview(source: string) {
+    setError("");
+    setSavedSlug("");
     try {
-      let finalHeroUrl = heroUrl;
-      if (heroFile && heroUrl.startsWith("blob:")) { finalHeroUrl = await uploadToMedia(heroFile); }
-      const uploaded = new Map<string, string>();
-      for (const [ref, file] of imageFiles) {
-        const previewUrl = imageUrls.get(ref) || "";
-        const url = previewUrl.startsWith("blob:") ? await uploadToMedia(file) : previewUrl;
-        uploaded.set(ref, url);
+      const next = parseSubmission(source);
+      const kept = new Map<string, SelectedImage>();
+      const keptCaptions = new Map<string, string>();
+      for (const img of next.images) {
+        const previous = submission?.images.find((item) => item.ref === img.ref && item.fileName === img.fileName);
+        if (!previous) continue;
+        const selected = imageFiles.get(img.ref);
+        if (selected) kept.set(img.ref, selected);
+        const caption = captions.get(img.ref);
+        if (caption !== undefined && previous.caption === img.caption) keptCaptions.set(img.ref, caption);
       }
-      const imageEntries = submission.images.map(img => ({
-        ref: img.ref, url: uploaded.get(img.ref) || imageUrls.get(img.ref) || "",
-        caption: imageCaptions.get(img.ref) || img.caption || "",
-      }));
-      const body = {
-        title: submission.title, author: submission.author, category: submission.category,
-        dek: submission.dek, body: submission.body, readingMinutes, editionId: editionId || undefined,
-        homepageSlot, homepageRank, status,
-        heroUrl: finalHeroUrl || undefined,
-        heroCaption: heroCaption || undefined,
-        images: imageEntries, tags: normalizeTags(undefined),
-      };
-      const res = await fetch("/api/submissions/save", {
-        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
-      });
-      const data = await res.json(); if (!res.ok) throw new Error(data.error || "No se pudo publicar");
-      setMessage(status === "published" ? "Artículo publicado correctamente." : "Artículo guardado correctamente.");
-      revokePreviewUrl(heroUrl); imageUrls.forEach(revokePreviewUrl);
-      setSubmission(null); setText(""); setHeroFile(null); setHeroUrl(""); setHeroCaption("");
-      setImageFiles(new Map()); setImageUrls(new Map()); setImageCaptions(new Map());
-      setReadingMinutes(ARTICLE_DEFAULTS.readingMinutes); setEditionId(""); setHomepageRank(undefined);
-      setHomepageSlot(ARTICLE_DEFAULTS.homepageSlot); setStatus(ARTICLE_DEFAULTS.status);
-    } catch (err) { setMessage(err instanceof Error ? err.message : "No se pudo guardar"); }
-    finally { setBusy(false); }
-  }, [submission, imageFiles, imageUrls, imageCaptions, heroFile, heroUrl, heroCaption, readingMinutes, editionId, homepageSlot, homepageRank, status, uploadToMedia]);
+      for (const [ref, image] of imageFiles) if (!kept.has(ref)) release(image);
+      setImageFiles(kept);
+      setCaptions(keptCaptions);
+      if (next.author !== submission?.author) setAuthorId(undefined);
+      if (next.edition !== submission?.edition) setEditionChoice(undefined);
+      if (next.title !== submission?.title) {
+        setTitle(next.title);
+        setSlug("");
+      }
+      if (next.readingMinutes !== submission?.readingMinutes) {
+        setReadingMinutes(String(next.readingMinutes ?? ARTICLE_DEFAULTS.readingMinutes));
+      }
+      setSubmission(next);
+      setPreviewedText(source);
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : "No se pudo leer la plantilla.");
+    }
+  }
 
-  const bodyHtml = submission ? parseBodyHtml(submission.body, imageUrls, submission.images, imageCaptions) : "";
+  function attachImages(files: FileList | null) {
+    if (!submission || !files?.length) return;
+    setError("");
+    const next = new Map(imageFiles);
+    const unmatched: string[] = [];
+    for (const file of Array.from(files)) {
+      const refs = submission.images.filter((image) => filenameKey(image.fileName) === filenameKey(file.name));
+      if (!refs.length) {
+        unmatched.push(file.name);
+        continue;
+      }
+      for (const { ref } of refs) {
+        const image = selectImage(file);
+        if (!image) continue;
+        release(next.get(ref));
+        next.set(ref, image);
+      }
+    }
+    setImageFiles(next);
+    if (unmatched.length) setError(`Estos archivos no coinciden con RUTA: ${unmatched.join(", ")}.`);
+  }
 
-  return <main className="admin-studio">
-    <header><div><span className="eyebrow light">ORBITA - MESA EDITORIAL</span><h1>Importar y publicar.</h1><p>Sesion privada: {email} - <a href="/admin/analytics" style={{color:"#c7d0e8"}}>Ver analytics</a></p></div><a href="/admin">Volver al CMS</a></header>
-    <div className="admin-tabs"><button className="active">Importar</button></div>
-    {message && <p className="admin-message">{message}</p>}
-    <section className="admin-layout" style={{alignItems:"start"}}>
-      <form className="admin-form" onSubmit={e => { e.preventDefault(); handlePreview(); }}>
-        <span className="eyebrow">TEXTO DE IMPORTACION</span>
-        <label>Pega el texto o carga un archivo<textarea className="article-editor" value={text} onChange={e => setText(e.target.value)} placeholder="Pega aqui el contenido del escritor..." /></label>
-        <label className="post-file-label"><span className="post-file-zone" onClick={() => document.getElementById("pf-upload")?.click()}>Cargar archivo .txt o .md</span><input id="pf-upload" type="file" accept=".txt,.md" onChange={handleFileLoad} hidden /></label>
-        <button type="submit" disabled={busy}>{busy ? "Analizando..." : "Previsualizar"}</button>
+  async function mediaUrl(image: SelectedImage) {
+    // Keep successful uploads across article-save retries.
+    const cached = uploaded.current.get(image.file);
+    if (cached) return cached;
+    setProgress(`Subiendo ${image.file.name}…`);
+    const form = new FormData();
+    form.append("file", image.file);
+    try {
+      const data = await fetch("/api/media", { method: "POST", body: form }).then(readResponse);
+      if (typeof data.url !== "string" || !data.url) throw new Error("No se recibió la URL de la imagen.");
+      uploaded.current.set(image.file, data.url);
+      return data.url;
+    } catch (problem) {
+      throw new Error(`${image.file.name} · ${problem instanceof Error ? problem.message : "La carga falló."}`);
+    }
+  }
+
+  const matchedAuthors = submission
+    ? authors.filter((author) => editorialTextKey(author.name) === editorialTextKey(submission.author))
+    : [];
+  const selectedAuthorId = authorId ?? (matchedAuthors.length === 1 ? String(matchedAuthors[0].id) : "");
+  const editionId = editionChoice ?? String(matchingEdition(submission?.edition, editions)?.id ?? "");
+  const finalSlug = slug || editorialSlug(title, "");
+  const stale = Boolean(submission && previewedText !== text);
+  const missing = submission?.images.filter(({ ref }) => !imageFiles.has(ref)) ?? [];
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    if (busy || !submission || stale || !selectedAuthorId || missing.length) return;
+    setBusy(true);
+    setError("");
+    try {
+      const heroUrl = hero ? await mediaUrl(hero) : undefined;
+      const images = [];
+      for (const image of submission.images) {
+        const file = imageFiles.get(image.ref);
+        if (!file) throw new Error(`Falta adjuntar ${image.fileName}.`);
+        images.push({ ref: image.ref, url: await mediaUrl(file), caption: captions.get(image.ref) ?? image.caption });
+      }
+      setProgress("Guardando el artículo…");
+      const data = await fetch("/api/submissions/save", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          title, slug: finalSlug, authorId: Number(selectedAuthorId), category: submission.category,
+          dek: submission.dek, body: submission.body, readingMinutes: Number(readingMinutes),
+          editionId: editionId || undefined, homepageSlot, homepageRank: homepageRank || undefined, status,
+          publishedAt: status === "scheduled" ? scheduledAt : undefined,
+          heroUrl, heroCaption, images,
+        }),
+      }).then(readResponse);
+      setSavedSlug(data.article?.slug ?? finalSlug);
+      setSavedStatus(status);
+      if (data.displacedHeroCount > 0) setProgress("La portada anterior se movió al feed.");
+      release(hero);
+      imageFiles.forEach(release);
+      setSubmission(null);
+      setText("");
+      setFilename("");
+      setHero(undefined);
+      setHeroCaption("");
+      setImageFiles(new Map());
+      setCaptions(new Map());
+      setAuthorId(undefined);
+      setEditionChoice(undefined);
+      setReadingMinutes(String(ARTICLE_DEFAULTS.readingMinutes));
+      setHomepageSlot(ARTICLE_DEFAULTS.homepageSlot);
+      setHomepageRank("");
+      setStatus(ARTICLE_DEFAULTS.status);
+      setScheduledAt(null);
+      if (!data.displacedHeroCount) setProgress("");
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : "No se pudo guardar el artículo.");
+      setProgress("");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const sections = submission ? articleSections(submission.body, new Map(submission.images.map((image) => [
+    image.ref, { url: imageFiles.get(image.ref)?.preview ?? "", caption: captions.get(image.ref) ?? image.caption },
+  ]))) : [];
+
+  return <div className="admin-studio">
+    <header>
+      <div><span className="eyebrow light">ÓRBITA · MESA EDITORIAL</span><h1>Importar artículo</h1><p>Sesión privada: {email}</p></div>
+      <Link href="/admin">Volver al CMS</Link>
+    </header>
+    {savedSlug && <p className="admin-message" role="status">
+      {savedStatus === "published" ? <>Artículo publicado. <Link href={`/articulos/${savedSlug}`}>Ver artículo</Link></>
+        : <>Artículo guardado como {ARTICLE_STATUS_LABELS[savedStatus].toLowerCase()}. <Link href="/admin">Abrir el CMS</Link></>}
+    </p>}
+    {progress && <p className="admin-message" role="status">{progress}</p>}
+    {error && <p className="admin-message" role="alert">{error}</p>}
+    <section className="admin-layout" style={{ alignItems: "start" }}>
+      <form className="admin-form" onSubmit={(event) => { event.preventDefault(); preview(text); }}>
+        <label>Pega la plantilla<textarea className="article-editor" value={text} required disabled={busy}
+          onChange={(event) => { fileRead.current++; setText(event.target.value); }} /></label>
+        <label>O carga un archivo .txt o .md
+          <input type="file" accept=".txt,.md" disabled={busy} onChange={(event) => {
+            void loadText(event.currentTarget.files?.[0]);
+            event.currentTarget.value = "";
+          }} />
+        </label>
+        {filename && <small>{filename}</small>}
+        <a href="/docs/Guia_entrega_articulos_Orbita.pdf">Consultar la guía de entrega</a>
+        <button type="submit" disabled={busy}>Previsualizar</button>
       </form>
-      {submission && <section className="admin-list">
-        <span className="eyebrow">VISTA PREVIA</span>
-        <h2>{submission.title || "Sin titulo"}</h2>
-        <p style={{fontSize:".82rem",color:"#657083",marginBottom:4}}><strong>{submission.author}</strong> - {submission.category}{submission.edition ? " - " + submission.edition : ""}</p>
-        <p style={{fontSize:".88rem",color:"#4f555e",lineHeight:1.45,marginBottom:20}}>{submission.dek}</p>
-        <div className="post-preview-body" dangerouslySetInnerHTML={{__html:bodyHtml}} />
-        {submission.images.length > 0 && <div className="post-images-section"><h3>Imagenes detectadas</h3>
-          {submission.images.map(img => <div key={img.ref} className="post-image-entry">
-            <p className="post-image-label">{img.fileName}</p>
-            <div className="post-image-row">
-              <label>Archivo<input type="file" accept="image/*" onChange={e => { const f = e.target.files?.[0]; if (f) handleImageSelect(img.ref, f); }} /></label>
-              <label>Pie de foto<input type="text" value={imageCaptions.get(img.ref) || img.caption || ""} onChange={e => setImageCaptions(prev => { const n = new Map(prev); n.set(img.ref, e.target.value); return n; })} /></label>
-            </div>
-            {imageUrls.get(img.ref) && <img src={imageUrls.get(img.ref)!} alt={img.fileName} className="post-image-thumb" />}
-          </div>)}
-        </div>}
-        <div className="post-meta-fields">
-          <label>Edicion<select value={editionId} onChange={e => setEditionId(e.target.value)}><option value="">Sin edicion</option>{editions.map(ed => <option value={ed.id} key={ed.id}>No {ed.number} - {ed.title}</option>)}</select></label>
-          <label>Minutos de lectura<input type="number" min={ARTICLE_LIMITS.readingMin} max={ARTICLE_LIMITS.readingMax} value={readingMinutes} onChange={e => setReadingMinutes(normalizeReadingMinutes(e.target.value))} /></label>
-          <div className="admin-pair"><label>Ubicacion<select value={homepageSlot} onChange={e => { if (isHomepageSlot(e.target.value)) setHomepageSlot(e.target.value); }}>{homepageSlots.map(slot => <option value={slot} key={slot}>{HOMEPAGE_SLOT_LABELS[slot]}</option>)}</select></label><label>Prioridad (opcional)<input type="number" min={1} placeholder="Al final" value={homepageRank ?? ""} onChange={e => { const value = Number(e.target.value); setHomepageRank(Number.isFinite(value) && value > 0 ? Math.floor(value) : undefined); }} /></label></div>
-          <label>Estado<select value={status} onChange={e => { if (isCreatableArticleStatus(e.target.value)) setStatus(e.target.value); }}>{creatableArticleStatuses.map(articleStatus => <option value={articleStatus} key={articleStatus}>{ARTICLE_STATUS_LABELS[articleStatus]}</option>)}</select></label>
-          <div className="post-hero-section"><h3>Imagen principal</h3>
-            <label>Archivo de portada<input type="file" accept="image/*" onChange={e => { const f = e.target.files?.[0]; if (f) handleHeroSelect(f); }} /></label>
-            {heroUrl && <img src={heroUrl} alt="Hero preview" className="post-image-thumb" />}
-            <label>Pie de foto principal<input type="text" value={heroCaption} onChange={e => setHeroCaption(e.target.value)} placeholder="Descripcion de la imagen principal" /></label>
+
+      {submission && <form className="admin-list post-meta-fields" onSubmit={save}>
+        <h2>Revisar artículo</h2>
+        {stale && <p role="status">El texto cambió. Actualiza la vista previa para guardar.</p>}
+        {submission.warnings.length > 0 && <ul className="post-warnings" role="status">
+          {submission.warnings.map((warning) => <li key={warning}>{warning}</li>)}
+        </ul>}
+        <fieldset className="post-import-fields" disabled={busy}>
+          <label>Título<input required maxLength={ARTICLE_LIMITS.title} value={title} onChange={(event) => setTitle(event.target.value)} /></label>
+          <label>Slug de la URL<input required pattern="[a-z0-9]+(?:-[a-z0-9]+)*" maxLength={ARTICLE_LIMITS.slug} value={finalSlug}
+            onChange={(event) => setSlug(event.target.value)} /></label>
+          <label>Autor registrado<select required value={selectedAuthorId} onChange={(event) => setAuthorId(event.target.value)}>
+            <option value="">Selecciona un autor</option>
+            {authors.map((author) => <option key={author.id} value={author.id}>{author.name}</option>)}
+          </select></label>
+          <p>Firma en la plantilla: {submission.author}. {!selectedAuthorId && catalogState === "ready" && <>Elige su perfil o regístralo en Autores del CMS.</>}</p>
+          {catalogState === "loading" && <p role="status">Cargando autores y ediciones…</p>}
+          {catalogState === "error" && <p role="alert">No se pudo cargar el catálogo. <button type="button" onClick={() => setCatalogState("loading")}>Reintentar</button></p>}
+          <label>Edición<select value={editionId} onChange={(event) => setEditionChoice(event.target.value)}>
+            <option value="">Sin edición</option>
+            {editions.map((edition) => <option key={edition.id} value={edition.id}>No. {edition.number} · {edition.title}</option>)}
+          </select></label>
+          {submission.edition && !editionId && <p>Edición en la plantilla: {submission.edition}.</p>}
+          <label>Minutos de lectura<input type="number" required min={ARTICLE_LIMITS.readingMin} max={ARTICLE_LIMITS.readingMax}
+            value={readingMinutes} onChange={(event) => setReadingMinutes(event.target.value)} /></label>
+          <div className="admin-pair">
+            <label>Ubicación<select value={homepageSlot} onChange={(event) => { if (isHomepageSlot(event.target.value)) setHomepageSlot(event.target.value); }}>
+              {homepageSlots.map((slot) => <option key={slot} value={slot}>{HOMEPAGE_SLOT_LABELS[slot]}</option>)}
+            </select></label>
+            <label>Prioridad<input type="number" min={1} placeholder="Al final" disabled={homepageSlot === "hero" || homepageSlot === "hidden"}
+              value={homepageRank} onChange={(event) => setHomepageRank(event.target.value)} /></label>
           </div>
-          <button className="admin-form-button" onClick={handlePublish} disabled={busy}>{busy ? "Guardando..." : status === "published" ? "Publicar" : "Guardar artículo"}</button>
-        </div>
-      </section>}
+          <label>Estado<select value={status} onChange={(event) => { if (isCreatableArticleStatus(event.target.value)) setStatus(event.target.value); }}>
+            {creatableArticleStatuses.map((item) => <option key={item} value={item}>{ARTICLE_STATUS_LABELS[item]}</option>)}
+          </select></label>
+          {status === "scheduled" && <label>Publicar el<input type="datetime-local" required value={localDateTimeValue(scheduledAt)}
+            onChange={(event) => setScheduledAt(event.target.value ? new Date(event.target.value).toISOString() : null)} /></label>}
+          <label>Imagen de portada (opcional)<input type="file" accept={acceptImages} onChange={(event) => {
+            const file = event.currentTarget.files?.[0];
+            setError("");
+            const image = file && selectImage(file);
+            if (image) { release(hero); setHero(image); }
+          }} /></label>
+          {hero && <img src={hero.preview} alt="Vista previa de la portada" className="post-image-thumb" />}
+          <label>Pie de foto de portada<input maxLength={ARTICLE_LIMITS.caption} value={heroCaption} onChange={(event) => setHeroCaption(event.target.value)} /></label>
+          {submission.images.length > 0 && <div className="post-images-section">
+            <h3>Imágenes interiores</h3>
+            <label>Adjuntar archivos por nombre<input type="file" multiple accept={acceptImages} onChange={(event) => {
+              attachImages(event.currentTarget.files);
+              event.currentTarget.value = "";
+            }} /></label>
+            <p role="status">{missing.length ? `Faltan ${missing.length} de ${submission.images.length} imágenes.` : "Todas las imágenes están adjuntas."}</p>
+            {submission.images.map((image) => <div key={image.ref} className="post-image-entry">
+              <label>{image.fileName} · {imageFiles.has(image.ref) ? imageFiles.get(image.ref)?.file.name : "Pendiente"}
+                <input type="file" accept={acceptImages} onChange={(event) => {
+                  const file = event.currentTarget.files?.[0];
+                  setError("");
+                  const selected = file && selectImage(file);
+                  if (selected) {
+                    release(imageFiles.get(image.ref));
+                    setImageFiles(new Map(imageFiles).set(image.ref, selected));
+                  }
+                }} />
+              </label>
+              <label>Pie de foto<input maxLength={ARTICLE_LIMITS.caption} value={captions.get(image.ref) ?? image.caption}
+                onChange={(event) => setCaptions(new Map(captions).set(image.ref, event.target.value))} /></label>
+            </div>)}
+          </div>}
+          <details open>
+            <summary>Vista previa de lectura</summary>
+            <div className="post-preview-body">
+              <h3>{title}</h3>
+              <p>{authors.find((author) => String(author.id) === selectedAuthorId)?.name || submission.author} · {submission.category}</p>
+              {submission.dek && <p>{submission.dek}</p>}
+              <ArticlePreview sections={sections} />
+            </div>
+          </details>
+          <button className="admin-form-button" type="submit" disabled={busy || stale || catalogState !== "ready" || !selectedAuthorId || missing.length > 0}>
+            {busy ? "Guardando…" : status === "published" ? "Publicar artículo" : "Guardar artículo"}
+          </button>
+        </fieldset>
+      </form>}
     </section>
-  </main>;
+  </div>;
 }

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
-import { getAuthors, staticArticles } from "../../lib/content";
-import { absoluteUrl } from "../../lib/seo";
+import { getArticles, getAuthors, staticAuthors } from "../../lib/content";
+import { absoluteUrl, jsonLdHtml } from "../../lib/seo";
 
 export const metadata: Metadata = { title: "Autores", description: "Las voces del equipo de Divulgación AAFI Aerospace que escriben Órbita.", alternates: { canonical: "/autores" } };
 export const dynamic = "force-dynamic";
@@ -27,11 +27,29 @@ function authorsJsonLd(authors: AuthorProfile[]) {
 }
 
 export default async function AuthorsPage() {
-  const roster = await getAuthors();
-  const all: AuthorProfile[] = roster.map((author) => ({
+  const [roster, articles] = await Promise.all([getAuthors(), getArticles()]);
+  const totals = new Map<string, number>();
+  for (const { authorSlug } of articles) totals.set(authorSlug, (totals.get(authorSlug) ?? 0) + 1);
+  const slugs = new Set(roster.map(({ slug }) => slug));
+  const linkedProfiles = staticAuthors.filter(({ slug }) => totals.has(slug) && !slugs.has(slug));
+  const all: AuthorProfile[] = [...roster, ...linkedProfiles].map((author) => ({
     ...author,
-    // El roster estatico no trae conteos; se derivan del archivo local.
-    articleCount: author.articleCount ?? staticArticles.filter((article) => article.authorSlug === author.slug).length,
+    articleCount: totals.get(author.slug) ?? 0,
   }));
-  return <div className="page-shell listing-page"><div className="listing-intro"><span className="eyebrow">VOCES DE ORBITA</span><h1>La ciencia tambien tiene rostro.</h1><p>Personas del equipo de Divulgacion AAFI Aerospace que convierten preguntas en historias.</p></div><div className="authors-grid">{all.map((author, index) => <article id={author.slug} key={author.slug}><div className="author-number">{String(index + 1).padStart(2, "0")}</div>{author.avatarUrl ? <img className="author-profile-photo" src={author.avatarUrl} alt={`Foto de ${author.name}`} /> : <div className="author-initial">{author.name.charAt(0)}</div>}<h2>{author.name}</h2><span>{author.area}</span><p>{author.bio}</p><small>{author.articleCount} articulos publicados</small></article>)}</div><script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(authorsJsonLd(all)) }} /></div>;
+  return <div className="page-shell listing-page">
+    <div className="listing-intro">
+      <span className="eyebrow">VOCES DE ÓRBITA</span>
+      <h1>La ciencia también tiene rostro.</h1>
+      <p>Personas del equipo de Divulgación AAFI Aerospace que convierten preguntas en historias.</p>
+    </div>
+    <div className="authors-grid">{all.map((author, index) => <article id={author.slug} key={author.slug}>
+      <div className="author-number">{String(index + 1).padStart(2, "0")}</div>
+      {author.avatarUrl
+        ? <img className="author-profile-photo" src={author.avatarUrl} alt="" loading="lazy" decoding="async" />
+        : <div className="author-initial" aria-hidden="true">{author.name.charAt(0)}</div>}
+      <h2>{author.name}</h2><span>{author.area}</span><p>{author.bio}</p>
+      <small>{author.articleCount === 1 ? "1 artículo publicado" : `${author.articleCount} artículos publicados`}</small>
+    </article>)}</div>
+    <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdHtml(authorsJsonLd(all)) }} />
+  </div>;
 }

@@ -18,7 +18,7 @@ test("ships the Orbita Aerospace AAFI editorial surface", async () => {
   ]);
   assert.match(home, /NewsletterForm/);
   assert.match(contentModule, /import \{ cmsArticle, cmsArticles, cmsAuthors, cmsEditions, cmsEdition, cmsSnapshot \} from "\.\/cms"/);
-  assert.match(home, /const current = \(await getEditions\(\)\)\[0\] \?\? null/);
+  assert.match(home, /const current = editions\[0\] \?\? null/);
   assert.match(home, /current \? <section className="edition-feature"/);
   assert.match(content, /México construye su futuro espacial/i);
   assert.match(content, /Ari Huizar Mayo/);

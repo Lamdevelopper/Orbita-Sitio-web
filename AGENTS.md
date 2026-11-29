@@ -29,15 +29,17 @@ The admin route (/admin) has operational tabs for articles, authors, editions, a
   previsualizar el parseo, subir imágenes y guardar como borrador.
   El guardado invoca `placeArticle()` para mantener la invariante de un solo héroe.
   La guía PDF (`/docs/Guia_entrega_articulos_Orbita.pdf`) sigue disponible como referencia.
+  El parseo reporta `warnings` (metadatos no reconocidos) y el render en línea
+  (negritas, cursivas, enlaces seguros) vive en `components/ArticleText.tsx`; ver
+  `docs/texto-editorial-e-importacion.md`.
 
 - **Archivo editorial estático** - `data/articles.ts` conserva una versión de
   respaldo de los artículos históricos recompuestos desde los PDFs de las
   ediciones No. 9 (marzo 2026) y No. 2 (agosto 2025). Sus imágenes locales
   viven en `public/articles/archive/heart-*.png` y
-  `public/articles/archive/quantum-*.png`. `lib/cms.ts` usa la versión
-  recompuesta completa para `cuando-el-corazon-humano-latio-desde-la-orbita-lunar`
-  y sólo corrige la portada local de `mecanica-cuantica-en-el-espacio`; la
-  ubicación en portada/feed continúa viniendo de la fila CMS. No sustituir
+  `public/articles/archive/quantum-*.png`. Desde el 29 de noviembre de 2026 ambos artículos viven en D1 con esa
+  versión (cuerpo, imágenes locales y créditos en `source_label`); `lib/cms.ts`
+  ya no los sustituye por slug. No sustituir
   estos assets por hotlinks sin revisar derechos y pies de foto en la edición
   original.
 
@@ -49,6 +51,9 @@ The admin route (/admin) has operational tabs for articles, authors, editions, a
 - Archived content is hidden from the table and shown under a collapsible Archivados section
 - Import entry point opens the PDF guide directly (public/docs/Guia_entrega_articulos_Orbita.pdf)
 - Analytics supports Todos los tiempos (all) and Este mes (month) period presets
+- Scheduled articles go public when their `publishedAt` passes; the admin shows
+  D1 health and a one-click migration of the static archive. See
+  `docs/publicacion-de-articulos.md`.
 
 ## PDF guide (public/docs/Guia_entrega_articulos_Orbita.pdf)
 

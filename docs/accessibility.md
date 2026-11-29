@@ -40,8 +40,9 @@ Alcance: rutas públicas. El panel `/admin` está **fuera de alcance por decisi�
 - Foco visible: `:focus-visible` con `outline` de 3px `--orbita-blue-deep` y
   variante blanca dentro de superficies oscuras (`.utility-bar`, `.edition-feature`,
   `.edition-mast`, `.newsletter`, `.site-footer`, `.about-blue`). No usar `outline:none`.
-- Diálogo de cookies (`CookieConsent`): foco movido al abrir, Tab atrapado,
-  Escape cierra y el foco vuelve al elemento previo.
+- El aviso inicial de cookies permite navegar sin mover el foco. El diálogo
+  de preferencias mueve el foco al abrir, lo mantiene dentro con Tab y lo
+  devuelve al elemento previo al cerrar con Escape.
 - Portadas de edición sin imagen usan `<b class="cover-title">`, no `h2`, para no
   duplicar el encabezado de la tarjeta (`.cover>span`/`.cover>strong` tienen reglas
   CSS por elemento; `b` es el único tag sin colisión).

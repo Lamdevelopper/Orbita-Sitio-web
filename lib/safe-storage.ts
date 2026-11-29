@@ -9,6 +9,7 @@
 type BrowserStorage = {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
+  removeItem(key: string): void;
 };
 
 const probeKey = "__orbita_storage_probe__";

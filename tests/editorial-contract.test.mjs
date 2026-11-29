@@ -10,6 +10,8 @@ import {
   homepageSlots,
   editorialSlug,
   isCreatableArticleStatus,
+  isPubliclyVisible,
+  parseScheduledAt,
   normalizeRank,
   normalizeReadingMinutes,
   normalizeImages,
@@ -76,4 +78,21 @@ test("edition date and boolean parsers are strict", () => {
   assert.equal(parseDateOnlyUtc("2026-02-01")?.toISOString(), "2026-02-01T00:00:00.000Z");
   assert.equal(parseStrictBoolean("false"), undefined);
   assert.equal(parseStrictBoolean(false), false);
+});
+
+test("scheduled articles go public once their publication time passes", () => {
+  const now = new Date("2026-11-29T18:00:00Z");
+  assert.equal(isPubliclyVisible("published", null, now), true);
+  assert.equal(isPubliclyVisible("scheduled", new Date("2026-11-29T17:59:00Z"), now), true);
+  assert.equal(isPubliclyVisible("scheduled", new Date("2026-11-29T18:01:00Z"), now), false);
+  assert.equal(isPubliclyVisible("scheduled", null, now), false);
+  assert.equal(isPubliclyVisible("draft", new Date("2026-01-01T00:00:00Z"), now), false);
+});
+
+test("scheduled time requires an explicit timezone", () => {
+  assert.equal(parseScheduledAt("2026-12-01T15:00:00.000Z")?.toISOString(), "2026-12-01T15:00:00.000Z");
+  assert.equal(parseScheduledAt("2026-12-01T09:00:00-06:00")?.toISOString(), "2026-12-01T15:00:00.000Z");
+  assert.equal(parseScheduledAt("2026-12-01T15:00"), null);
+  assert.equal(parseScheduledAt(""), null);
+  assert.equal(parseScheduledAt(undefined), null);
 });

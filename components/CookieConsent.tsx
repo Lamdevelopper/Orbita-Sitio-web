@@ -7,13 +7,22 @@ type Choice = "all" | "necessary";
 const key = "orbita-cookie-consent";
 
 export function CookieConsent(){
-  const [open,setOpen]=useState(false);
+  const [open,setOpen]=useState<"notice" | "settings" | false>(false);
   const dialogRef=useRef<HTMLDivElement>(null);
-  useEffect(()=>{const frame=requestAnimationFrame(()=>setOpen(!readStorage("local",key)));const handler=()=>setOpen(true);document.querySelectorAll("[data-cookie-settings]").forEach(el=>el.addEventListener("click",handler));return()=>{cancelAnimationFrame(frame);document.querySelectorAll("[data-cookie-settings]").forEach(el=>el.removeEventListener("click",handler));};},[]);
+  useEffect(()=>{
+    const frame=requestAnimationFrame(()=>{
+      const saved = readStorage("local",key) || document.cookie.split(";").some((value) => /^orbita_consent=(?:all|necessary)$/.test(value.trim()));
+      if (!saved) setOpen("notice");
+    });
+    const handler=()=>setOpen("settings");
+    const buttons = document.querySelectorAll("[data-cookie-settings]");
+    buttons.forEach(el=>el.addEventListener("click",handler));
+    return()=>{cancelAnimationFrame(frame);buttons.forEach(el=>el.removeEventListener("click",handler));};
+  },[]);
   // Gestión de foco del diálogo: moverlo al abrir, atrapar Tab dentro,
   // cerrar con Escape y devolver el foco al elemento que lo tenía antes.
   useEffect(()=>{
-    if(!open)return;
+    if(open !== "settings")return;
     const previouslyFocused=document.activeElement instanceof HTMLElement?document.activeElement:null;
     dialogRef.current?.focus();
     function onKeyDown(event:KeyboardEvent){
@@ -23,7 +32,7 @@ export function CookieConsent(){
       if(!focusables.length)return;
       const first=focusables[0];
       const last=focusables[focusables.length-1];
-      if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus();}
+      if(event.shiftKey&&(document.activeElement===first || document.activeElement===dialogRef.current)){event.preventDefault();last.focus();}
       else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}
     }
     document.addEventListener("keydown",onKeyDown);
@@ -31,5 +40,11 @@ export function CookieConsent(){
   },[open]);
   function save(value:Choice){writeStorage("local",key,value);const secure=location.protocol==="https:"?"; Secure":"";document.cookie=`orbita_consent=${value}; Max-Age=31536000; Path=/; SameSite=Lax${secure}`;setOpen(false);window.dispatchEvent(new CustomEvent("orbita:consent",{detail:value}));}
   if(!open)return null;
-  return <div className="cookie-shell" role="dialog" aria-modal="true" aria-labelledby="cookie-title"><div className="cookie-card" ref={dialogRef} tabIndex={-1}><div><span className="eyebrow">TU PRIVACIDAD</span><h2 id="cookie-title">Tú decides qué medimos</h2><p>Usamos almacenamiento necesario para recordar tu elección. Con tu permiso, medimos lecturas, profundidad y artículos compartidos para mejorar la revista. No vendemos datos ni usamos publicidad conductual.</p></div><div className="cookie-actions"><Button variant="outline" size="lg" onClick={()=>save("necessary")}>Sólo necesarias</Button><Button size="lg" onClick={()=>save("all")}>Aceptar analítica</Button></div><a href="/privacidad">Ver detalles de privacidad</a></div></div>;
+  const settings = open === "settings";
+  return <div className={settings ? "cookie-shell" : "cookie-shell cookie-notice"} role={settings ? "dialog" : "region"} aria-modal={settings || undefined} aria-labelledby="cookie-title">
+    <div className="cookie-card" ref={dialogRef} tabIndex={settings ? -1 : undefined}>
+      <div><h2 id="cookie-title">Tu privacidad</h2><p>Con tu permiso, medimos qué historias se leen y comparten.</p><a href="/privacidad">Ver detalles de privacidad</a></div>
+      <div className="cookie-actions"><Button variant="outline" size="lg" onClick={()=>save("necessary")}>Solo necesarias</Button><Button size="lg" onClick={()=>save("all")}>Aceptar analítica</Button></div>
+    </div>
+  </div>;
 }

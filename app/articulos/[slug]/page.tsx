@@ -1,15 +1,15 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { staticArticles, getArticle, getArticles } from "../../../lib/content";
+import { getArticle, getArticles } from "../../../lib/content";
+import { DISPLAY_LIMITS } from "../../../lib/editorial-contract";
 import { ShareButton } from "../../../components/ShareButton";
+import { RichText } from "../../../components/ArticleText";
 import { SITE_URL } from "../../../lib/site-config";
-import { articleIsoDate, newsArticleJsonLd, breadcrumbJsonLd } from "../../../lib/seo";
+import { articleIsoDate, newsArticleJsonLd, breadcrumbJsonLd, jsonLdHtml } from "../../../lib/seo";
 
 
-export async function generateStaticParams() {
-  return staticArticles.map(({ slug }) => ({ slug }));
-}
+export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
@@ -17,8 +17,8 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   // fall back to a generic title or stale static Open Graph image.
   const article = await getArticle(slug);
   if (!article) return { title: "Artículo no encontrado" };
-  const seoTitle = "seoTitle" in article && article.seoTitle?.trim() ? article.seoTitle : article.title;
-  const seoDescription = "seoDescription" in article && article.seoDescription?.trim()
+  const seoTitle = "seoTitle" in article && typeof article.seoTitle === "string" && article.seoTitle.trim() ? article.seoTitle : article.title;
+  const seoDescription = "seoDescription" in article && typeof article.seoDescription === "string" && article.seoDescription.trim()
     ? article.seoDescription
     : article.dek;
   const canonical = `/articulos/${article.slug}`;
@@ -44,13 +44,15 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
   const article = await getArticle(slug);
   if (!article) notFound();
 
-  const allArticles=[...(await getArticles()),...staticArticles];
+  const allArticles = (await getArticles()).filter((item) => item.slug !== article.slug);
   // An empty edition is unknown, not a shared bucket; only use edition
   // affinity for stories with a real linked edition slug.
   const sameEdition = article.edition
-    ? allArticles.filter((item) => item.slug !== article.slug && item.edition === article.edition)
+    ? allArticles.filter((item) => item.edition === article.edition)
     : [];
-  const related = [...sameEdition, ...allArticles.filter((item) => item.slug !== article.slug && item.edition !== article.edition)].filter((item,index,list)=>list.findIndex(candidate=>candidate.slug===item.slug)===index).slice(0, 2);
+  const related = [...sameEdition, ...allArticles.filter((item) => !article.edition || item.edition !== article.edition)]
+    .slice(0, DISPLAY_LIMITS.relatedArticles);
+  const headings = article.body.flatMap(({ heading }, index) => heading ? [{ heading, index }] : []);
   // Empty edition slugs mean the CMS row has no linked edition.  Do not
   // render a link to `/ediciones/` or the old placeholder route in that case.
   const hasEditionPage = Boolean(article.edition && article.edition !== "en-preparacion");
@@ -76,28 +78,27 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
       </header>
 
       <figure className="article-hero">
-        <img src={article.image} alt={article.imageCaption ?? article.title} />
+        <img src={article.image} alt={article.imageCaption ?? article.title} fetchPriority="high" />
         {article.imageCaption && <figcaption>{article.imageCaption}</figcaption>}
       </figure>
 
       <div className="reading-layout page-shell">
-        <nav className="article-toc" aria-label="Secciones de esta historia">
-          <div className="reading-progress"><span /></div>
-          <p>EN ESTA HISTORIA</p>
-          {article.body.map((section, index) => section.heading && <a href={`#seccion-${index}`} key={section.heading}>{section.heading}</a>)}
-        </nav>
+        {headings.length > 0 && <nav className="article-toc" aria-label="Secciones de esta historia">
+          <p>En esta historia</p>
+          {headings.map(({ heading, index }) => <a href={`#seccion-${index}`} key={index}>{heading}</a>)}
+        </nav>}
         <div className="article-body">
           {article.body.map((section, index) => (
             <section id={`seccion-${index}`} key={index}>
               {section.heading && <h2>{section.heading}</h2>}
               {section.image && (
                 <figure className="article-inline-image">
-                  <img src={section.image.url} alt={section.image.caption || ""} />
+                  <img src={section.image.url} alt={section.image.caption || ""} loading="lazy" decoding="async" />
                   {section.image.caption && <figcaption>{section.image.caption}</figcaption>}
                 </figure>
               )}
-              {section.paragraphs.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
-              {section.quote && <blockquote>{section.quote}</blockquote>}
+              {section.paragraphs.map((paragraph, index) => <p key={index}><RichText text={paragraph} /></p>)}
+              {section.quote && <blockquote><RichText text={section.quote} /></blockquote>}
             </section>
           ))}
           <div className="references">
@@ -108,7 +109,7 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
           </div>
           <div className="author-card">
             <div className="author-initial">{article.author.charAt(0)}</div>
-            <div><span>ESCRITO POR</span><h3>{article.author}</h3><p>{article.dek}</p></div>
+            <div><span>ESCRITO POR</span><h3>{article.authorSlug ? <Link href={`/autores#${article.authorSlug}`}>{article.author}</Link> : article.author}</h3></div>
           </div>
         </div>
       </div>
@@ -118,7 +119,7 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
         <div className="related-grid">
           {related.map((item) => (
             <Link href={`/articulos/${item.slug}`} key={item.slug}>
-              <img src={item.image} alt={item.imageCaption ?? item.title} />
+              <img src={item.image} alt="" loading="lazy" decoding="async" />
               <span className="eyebrow">{item.category}</span>
               <h3>{item.title}</h3>
               <small>{item.readingMinutes} min <span aria-hidden="true">→</span></small>
@@ -128,11 +129,11 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
       </section>
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(newsArticleJsonLd(article, canonicalPath)) }}
+        dangerouslySetInnerHTML={{ __html: jsonLdHtml(newsArticleJsonLd(article, canonicalPath)) }}
       />
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd([
+        dangerouslySetInnerHTML={{ __html: jsonLdHtml(breadcrumbJsonLd([
           { name: "Inicio", path: "/" },
           { name: "Artículos", path: "/articulos" },
           { name: article.title, path: canonicalPath },

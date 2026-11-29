@@ -1,8 +1,8 @@
 import { SITE_URL, SITE_NAME } from "../../lib/site-config";
-import { getArticles, staticArticles } from "../../lib/content";
+import { getArticles } from "../../lib/content";
 import { articleIsoDate } from "../../lib/seo";
 
-const esc = (x) =>
+const esc = (x: string) =>
   x.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
 
 /** RFC 822 exigido por RSS 2.0; acepta precision de mes ("2026-03"). */
@@ -13,17 +13,11 @@ function rfc822(iso: string | undefined): string {
 }
 
 export async function GET() {
-  const cmsArticles = await getArticles();
-  const seen = new Set();
-  const all = [...cmsArticles, ...staticArticles].filter(a => {
-    if (seen.has(a.slug)) return false;
-    seen.add(a.slug);
-    return true;
-  });
+  const articles = await getArticles();
 
   let items = "";
   let newestIso = "";
-  for (const a of all) {
+  for (const a of articles) {
     const iso = articleIsoDate(a);
     const pubDate = rfc822(iso);
     if (iso && (!newestIso || iso > newestIso)) newestIso = iso;

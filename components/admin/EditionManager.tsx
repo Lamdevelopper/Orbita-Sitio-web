@@ -2,7 +2,7 @@
 
 import { useRef } from "react";
 import type { FormEvent } from "react";
-import { EDITION_LIMITS } from "../../lib/editorial-contract";
+import { EDITION_COLOR_LABELS, EDITION_LIMITS, editionColors } from "../../lib/editorial-contract";
 import { dateInputValue, formatDateOnly } from "./formatters";
 import type { Edition } from "./types";
 
@@ -36,6 +36,7 @@ export function EditionManager({ editions, edition, editingEdition, busy, upload
       <label>Enlace de la revista<input maxLength={EDITION_LIMITS.externalUrl} value={edition.externalUrl || ""} onChange={(event) => onChange({ ...edition, externalUrl: event.target.value || null })} /></label>
       <label>URL PDF<input maxLength={EDITION_LIMITS.pdfUrl} value={edition.pdfUrl || ""} onChange={(event) => onChange({ ...edition, pdfUrl: event.target.value || null })} /></label>
       <label>Portada{edition.coverUrl && <img className="admin-cover-preview" src={edition.coverUrl} alt="Previsualización de portada" />}<input ref={coverFileRef} type="file" accept="image/*" onChange={(event) => { const file = event.target.files?.[0]; event.currentTarget.value = ""; if (file) onUploadCover(file); }} /><input maxLength={EDITION_LIMITS.coverUrl} value={edition.coverUrl || ""} placeholder="O pega una URL" onChange={(event) => onChange({ ...edition, coverUrl: event.target.value || null })} /></label>
+      <label>Color de portada<select value={edition.color ?? ""} onChange={(event) => onChange({ ...edition, color: event.target.value || null })}><option value="">Automático</option>{editionColors.map((color) => <option value={color} key={color}>{EDITION_COLOR_LABELS[color]}</option>)}</select></label>
       <label>Texto alternativo<textarea maxLength={EDITION_LIMITS.coverAlt} value={edition.coverAlt || ""} placeholder="Describe la portada para lectores de pantalla" onChange={(event) => onChange({ ...edition, coverAlt: event.target.value || null })} /></label>
       <label className="admin-check"><input type="checkbox" checked={edition.isCurrent} onChange={(event) => onChange({ ...edition, isCurrent: event.target.checked })} /> Edición actual</label>
       <div className="admin-editor-actions"><button disabled={busy || uploadingCover}>{uploadingCover ? "Subiendo portada…" : busy ? "Guardando…" : editingEdition ? "Guardar edición" : "Crear edición"}</button>{editingEdition !== null && <button type="button" className="admin-secondary-button" onClick={onCancel}>Cancelar</button>}</div>

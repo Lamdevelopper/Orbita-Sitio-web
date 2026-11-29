@@ -21,6 +21,8 @@ export const editions = sqliteTable("editions", {
   pdfUrl: text("pdf_url"),
   externalUrl: text("external_url"),
   coverAlt: text("cover_alt"),
+  /** Editor-chosen cover palette; null keeps the legacy number-derived fallback. */
+  color: text("color"),
   isCurrent: integer("is_current", { mode: "boolean" }).notNull().default(false),
   publishedAt: integer("published_at", { mode: "timestamp_ms" }),
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
@@ -45,6 +47,8 @@ export const articles = sqliteTable("articles", {
   readingMinutes: integer("reading_minutes").notNull().default(ARTICLE_DEFAULTS.readingMinutes),
   seoTitle: text("seo_title"),
   seoDescription: text("seo_description"),
+  /** Credits-box attribution, e.g. the print edition and pages a story came from. */
+  sourceLabel: text("source_label"),
   publishedAt: integer("published_at", { mode: "timestamp_ms" }),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),

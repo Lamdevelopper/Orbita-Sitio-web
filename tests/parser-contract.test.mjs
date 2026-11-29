@@ -1,6 +1,6 @@
 ﻿import assert from "node:assert/strict";
 import test from "node:test";
-import { parseSubmission } from "../lib/submission.ts";
+import { articleSections, inlineTokens, parseSubmission } from "../lib/submission.ts";
 
 // Valid submission matching the PDF guide contract
 const valid = `TÍTULO: La primera misión de nuestro equipo CanSat
@@ -111,4 +111,51 @@ test("extrae múltiples imágenes", async () => {
   assert.ok(result.body.includes("{{IMG:2}}"));
 });
 
-console.log("PARSER_CONTRACT_TESTS=OK");
+test("conserva acentos y puntuación con etiquetas en negrita", () => {
+  const result = parseSubmission("\uFEFF**TÍTULO:** ¿Órbita: hacia dónde?\r\n**AUTOR**: Ari Huizar\r\nCATEGORÍA: Ciencia\r\n --- \r\nTexto.");
+  assert.equal(result.title, "¿Órbita: hacia dónde?");
+  assert.equal(result.author, "Ari Huizar");
+});
+
+test("detecta metadatos ambiguos e imágenes incompletas antes de subir", () => {
+  assert.throws(() => parseSubmission(valid.replace("AUTOR:", "TITULO: Otro título\nAUTOR:")), /repetido/);
+  assert.throws(() => parseSubmission(valid.replace("PIE DE FOTO:", "PIE:")), /IMAGEN 1/);
+  assert.throws(() => parseSubmission(multiImg.replace("[IMAGEN 2]", "[IMAGEN 1]")), /repetid/);
+});
+
+test("la vista previa y la lectura conservan el orden de citas, párrafos e imágenes", () => {
+  const image = { url: "/media/editorial/luna.webp", caption: "La Luna" };
+  const body = "Texto inicial\n> Primera cita\n> Segunda cita\n## Otra sección\nTexto\n{{IMG:1}}\n> Cita final";
+  assert.deepEqual(articleSections(body, new Map([["IMAGEN 1", image]])), [
+    { paragraphs: ["Texto inicial"], quote: "Primera cita" },
+    { paragraphs: [], quote: "Segunda cita" },
+    { heading: "Otra sección", paragraphs: ["Texto"] },
+    { paragraphs: [], image },
+    { paragraphs: [], quote: "Cita final" },
+  ]);
+});
+
+test("el texto en línea solo enlaza esquemas seguros y conserva la puntuación", () => {
+  assert.deepEqual(inlineTokens("Ver **datos** y *nota* en https://nasa.gov/x)."), [
+    { text: "Ver " }, { text: "datos", strong: true }, { text: " y " }, { text: "nota", em: true },
+    { text: " en " }, { text: "https://nasa.gov/x", href: "https://nasa.gov/x" }, { text: ")." },
+  ]);
+  assert.deepEqual(inlineTokens("[mal](javascript:alert(1)) [otro](//evil.com) [bien](/articulos/a)").filter((token) => token.href), [
+    { text: "bien", href: "/articulos/a" },
+  ]);
+  assert.deepEqual(inlineTokens("5 * 3 * 2"), [{ text: "5 * 3 * 2" }]);
+});
+
+test("acepta cualquier nivel de encabezado y etiquetas de imagen en negrita", () => {
+  assert.deepEqual(articleSections("### Sub\nTexto\n>\n#hashtag"), [{ heading: "Sub", paragraphs: ["Texto", "#hashtag"] }]);
+  const bold = valid.replace("[IMAGEN 1]", "**[Imagen 1]**").replace("RUTA:", "**RUTA:**").replace("PIE DE FOTO:", "**PIE DE FOTO:**");
+  assert.equal(parseSubmission(bold).images.length, 1);
+});
+
+test("avisa de metadatos no reconocidos sin bloquear la importación", () => {
+  const result = parseSubmission(valid.replace("AUTOR:", "SUBTITLO: Bajada mal escrita\nlínea suelta\nAUTOR:"));
+  assert.equal(result.warnings.length, 2);
+  assert.match(result.warnings.join(" "), /SUBTITLO/);
+  assert.deepEqual(parseSubmission(valid).warnings, []);
+});
+

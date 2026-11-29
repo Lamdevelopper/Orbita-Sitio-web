@@ -2,7 +2,7 @@ import { desc, eq, ne } from "drizzle-orm";
 import { getDb } from "../../../db";
 import { editions } from "../../../db/schema";
 import { checkSameOrigin, isEditor, routeError, validSlug } from "../../../lib/api";
-import { EDITION_LIMITS, boundedText, parseDateOnlyUtc, parseEditionNumber, parseStrictBoolean } from "../../../lib/editorial-contract";
+import { EDITION_LIMITS, boundedText, normalizeEditionColor, parseDateOnlyUtc, parseEditionNumber, parseStrictBoolean } from "../../../lib/editorial-contract";
 
 export async function GET() {
   try { return Response.json({ editions: await getDb().select().from(editions).orderBy(desc(editions.isCurrent), desc(editions.number)) }); }
@@ -17,11 +17,16 @@ type EditionValues = {
 function editionValues(body: Record<string, unknown>, includePublishedAt = false, forCreate = false): EditionValues | null {
   const number = parseEditionNumber(body.number);
   if (number === undefined) return null;
-  const values: EditionValues = {
+  // Absent color means the automatic palette; an unrecognized value is rejected.
+  const parsedColor = normalizeEditionColor(body.color);
+  if (parsedColor === undefined && body.color !== undefined && body.color !== "") return null;
+  const color = parsedColor ?? null;
+  const values: EditionValues & { color: string | null } = {
     number,
     title: boundedText(body.title, EDITION_LIMITS.title), slug: boundedText(body.slug, EDITION_LIMITS.slug),
     summary: boundedText(body.summary, EDITION_LIMITS.summary), coverUrl: boundedText(body.coverUrl, EDITION_LIMITS.coverUrl) || null, coverAlt: boundedText(body.coverAlt, EDITION_LIMITS.coverAlt) || null,
     externalUrl: boundedText(body.externalUrl, EDITION_LIMITS.externalUrl) || null, pdfUrl: boundedText(body.pdfUrl, EDITION_LIMITS.pdfUrl) || null,
+    color,
   };
   if ("isCurrent" in body || forCreate) {
     const isCurrent = "isCurrent" in body ? parseStrictBoolean(body.isCurrent) : false;

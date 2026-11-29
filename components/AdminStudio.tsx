@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { FormEvent } from "react";
+import type { FormEvent, ReactNode } from "react";
 import { AdminNewsletter } from "./AdminNewsletter";
 import { ArticleCatalog } from "./admin/ArticleCatalog";
 import { ArticleEditor } from "./admin/ArticleEditor";
 import { AuthorManager, type AuthorForm } from "./admin/AuthorManager";
+import { CmsHealth } from "./admin/CmsHealth";
 import { EditionManager, type EditionForm } from "./admin/EditionManager";
 import { formatDateTime } from "./admin/formatters";
 import type { Article, ArticleForm, Author, Edition } from "./admin/types";
@@ -14,9 +15,9 @@ import { ARTICLE_DEFAULTS, editorialSlug, PAGINATION_LIMITS } from "../lib/edito
 const slugify = (value: string) => editorialSlug(value, "");
 
 /** Factories deliberately leave editorial relationships empty until an editor chooses them. */
-const createBlankArticle = (): ArticleForm => ({ title: "", slug: "", dek: "", body: "", category: "", authorId: null, editionId: null, status: ARTICLE_DEFAULTS.status, homepageSlot: ARTICLE_DEFAULTS.homepageSlot, homepageRank: undefined, heroUrl: null, heroCaption: null, readingMinutes: ARTICLE_DEFAULTS.readingMinutes, tags: [], images: [], seoTitle: null, seoDescription: null });
+const createBlankArticle = (): ArticleForm => ({ title: "", slug: "", dek: "", body: "", category: "", authorId: null, editionId: null, status: ARTICLE_DEFAULTS.status, homepageSlot: ARTICLE_DEFAULTS.homepageSlot, homepageRank: undefined, heroUrl: null, heroCaption: null, readingMinutes: ARTICLE_DEFAULTS.readingMinutes, tags: [], images: [], seoTitle: null, seoDescription: null, sourceLabel: null, publishedAt: null });
 const createBlankAuthor = (): AuthorForm => ({ name: "", slug: "", bio: "", area: "", avatarUrl: null });
-const createBlankEdition = (editions: Edition[]): EditionForm => ({ number: Math.max(0, ...editions.map((item) => item.number)) + 1, slug: "", title: "", summary: "", coverUrl: null, coverAlt: null, externalUrl: null, pdfUrl: null, isCurrent: false, publishedAt: null });
+const createBlankEdition = (editions: Edition[]): EditionForm => ({ number: Math.max(0, ...editions.map((item) => item.number)) + 1, slug: "", title: "", summary: "", coverUrl: null, coverAlt: null, externalUrl: null, pdfUrl: null, color: null, isCurrent: false, publishedAt: null });
 
 async function fetchAllArticles() {
   const output: Article[] = [];
@@ -49,7 +50,8 @@ export function AdminStudio({ email }: { email: string }) {
   const [articleAuthorFilter, setArticleAuthorFilter] = useState<number | null>(null);
   const [displacedSlugs, setDisplacedSlugs] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
+  // ReactNode so a save confirmation can carry a link to the public page.
+  const [message, setMessage] = useState<ReactNode>("");
   const [uploadingCover, setUploadingCover] = useState(false);
   const articleMutationQueue = useRef<Promise<void>>(Promise.resolve());
   const editionDraftDirty = useRef(false);
@@ -79,7 +81,9 @@ export function AdminStudio({ email }: { email: string }) {
       const url = editingArticle ? `/api/articles/${editingArticle.slug}` : "/api/articles";
       const response = await fetch(url, { method: editingArticle ? "PATCH" : "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(article) });
       const data = await response.json(); if (!response.ok) throw new Error(data.error || "No se pudo guardar el artículo.");
-      setDisplacedSlugs(data.displacedHeroSlugs || []); setMessage(data.displacedHeroCount ? "Artículo guardado. La portada anterior pasó al feed para que puedas reordenarla." : "Artículo guardado.");
+      const saved = data.article as Article | undefined;
+      const viewLink = saved?.status === "published" ? <> <a href={`/articulos/${saved.slug}`} target="_blank" rel="noreferrer">Ver en el sitio</a></> : null;
+      setDisplacedSlugs(data.displacedHeroSlugs || []); setMessage(<>{data.displacedHeroCount ? "Artículo guardado. La portada anterior pasó al feed para que puedas reordenarla." : "Artículo guardado."}{viewLink}</>);
       setArticle(createBlankArticle()); setEditingArticle(null); setArticleEditorOpen(false); await load();
     } catch (error) { setMessage(error instanceof Error ? error.message : "No se pudo guardar el artículo."); } finally { setBusy(false); }
   }
@@ -97,7 +101,7 @@ export function AdminStudio({ email }: { email: string }) {
   const editEdition = (item: Edition) => { editionDraftDirty.current = true; setEditingEdition(item.id); setEdition({ ...item, publishedAt: item.publishedAt ? item.publishedAt.slice(0, 10) : null }); window.scrollTo({ top: 0, behavior: "smooth" }); };
   const changeEdition = (next: EditionForm) => { editionDraftDirty.current = true; setEdition(next); };
 
-  return <main className="admin-studio"><header><div><span className="eyebrow light">ÓRBITA · MESA EDITORIAL</span><h1>Administrar, editar y publicar.</h1><p>Sesión privada: {email}</p></div><div className="admin-header-actions"><a href="/admin/post">Importación automática</a><a href="/docs/Guia_entrega_articulos_Orbita.pdf" target="_blank" rel="noreferrer">Guía para importar</a><a href="/admin/analytics">Ver analytics</a></div></header><nav className="admin-tabs" aria-label="Secciones del CMS">{([["articles", "Artículos"], ["authors", "Autores"], ["editions", "Ediciones"], ["newsletter", "Newsletter"]] as const).map(([value, label]) => <button key={value} className={tab === value ? "active" : ""} onClick={() => setTab(value)} aria-current={tab === value ? "page" : undefined}>{label}</button>)}</nav>{message && tab !== "newsletter" && <p className="admin-message" role="status">{message}</p>}
+  return <main className="admin-studio"><header><div><span className="eyebrow light">ÓRBITA · MESA EDITORIAL</span><h1>Administrar, editar y publicar.</h1><p>Sesión privada: {email}</p></div><div className="admin-header-actions"><a href="/admin/post">Importación automática</a><a href="/docs/Guia_entrega_articulos_Orbita.pdf" target="_blank" rel="noreferrer">Guía para importar</a><a href="/admin/analytics">Ver analytics</a></div></header><nav className="admin-tabs" aria-label="Secciones del CMS">{([["articles", "Artículos"], ["authors", "Autores"], ["editions", "Ediciones"], ["newsletter", "Newsletter"]] as const).map(([value, label]) => <button key={value} className={tab === value ? "active" : ""} onClick={() => setTab(value)} aria-current={tab === value ? "page" : undefined}>{label}</button>)}</nav><CmsHealth onMigrated={load} />{message && tab !== "newsletter" && <p className="admin-message" role="status">{message}</p>}
     {tab === "articles" && <div className="admin-workspace"><ArticleCatalog articles={articles} authors={authors} editions={editions} displacedSlugs={displacedSlugs} busy={busy} authorFilter={articleAuthorFilter} onAuthorFilterChange={setArticleAuthorFilter} onEdit={beginArticle} onCreate={() => beginArticle()} onUpdate={updateArticle} onClearDisplaced={() => setDisplacedSlugs([])} />{articleEditorOpen && <ArticleEditor article={article} editingArticle={editingArticle} authors={authors} editions={editions} busy={busy} onChange={setArticle} onSubmit={saveArticle} onCancel={() => { setArticleEditorOpen(false); setEditingArticle(null); setArticle(createBlankArticle()); }} slugify={slugify} formatDate={formatDateTime} />}</div>}
     {tab === "authors" && <AuthorManager authors={authors} articles={articles} author={author} editingAuthor={editingAuthor} busy={busy} onChange={setAuthor} onSubmit={saveAuthor} onCancel={() => { setEditingAuthor(null); setAuthor(createBlankAuthor()); }} onEdit={editAuthor} onRemove={removeAuthor} onViewArticles={selectAuthor} slugify={slugify} />}
     {tab === "editions" && <EditionManager editions={editions} edition={edition} editingEdition={editingEdition} busy={busy} uploadingCover={uploadingCover} onChange={changeEdition} onSubmit={saveEdition} onCancel={() => { editionDraftDirty.current = false; setEditingEdition(null); setEdition(createBlankEdition(editions)); }} onEdit={editEdition} onUploadCover={(file) => void uploadCover(file)} slugify={slugify} />}
