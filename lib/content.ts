@@ -7,6 +7,7 @@ export type Article = {
   authorSlug: string;
   readingMinutes: number;
   published: string;
+  publishedAt?: string;
   image: string;
   imageCaption?: string;
   edition: string;

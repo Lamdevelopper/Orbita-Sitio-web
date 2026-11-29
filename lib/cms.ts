@@ -76,6 +76,7 @@ function mapArticle(
   if (repaired) {
     return {
       ...repaired,
+      publishedAt: row.publishedAt?.toISOString(),
       // Preserve the reconstructed body/imagery, but use the current CMS
       // relationship when it is available so author links remain accurate.
       author: authorName || repaired.author,
@@ -100,6 +101,7 @@ function mapArticle(
     authorSlug: authorSlug || "",
     readingMinutes: row.readingMinutes,
     published: formatDate(row.publishedAt),
+    publishedAt: row.publishedAt?.toISOString(),
     image: row.heroUrl || DEFAULT_CMS_IMAGE,
     imageCaption: row.heroCaption || undefined,
     // No linked edition is represented by an empty slug.  The old

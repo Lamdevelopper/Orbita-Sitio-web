@@ -2,6 +2,8 @@ import Link from "next/link";
 import { NewsletterForm } from "../components/NewsletterForm";
 import { getEditions, cmsSnapshot, type CmsArticle, staticArticles } from "../lib/content";
 
+import { recentArticles } from "../lib/recent-articles";
+
 export const dynamic = "force-dynamic";
 
 const slotWeight: Record<string, number> = { hero: 0, featured: 1, feed: 2, hidden: 3 };
@@ -37,6 +39,7 @@ export default async function Home() {
   const managed = sortManaged(snapshot.articles.filter((article) => article.homepageSlot !== "hidden"));
   const legacyFallback = staticArticles.filter((article) => !snapshot.managedSlugs.has(article.slug));
   const publicArticles = [...managed, ...legacyFallback];
+  const recent = recentArticles(publicArticles);
   const hero = managed.find((article) => article.homepageSlot === "hero") ?? fallbackHero(managed, legacyFallback);
   // Featured is its own homepage collection.  Do not derive the strip from a
   // mixed hero/featured/feed list: doing so can hide configured featured
@@ -61,7 +64,7 @@ export default async function Home() {
 
     {current ? <section className="edition-feature"><div className="page-shell edition-grid">{current.coverImage ? <div className="edition-feature-cover"><img src={current.coverImage} alt={`Portada de Órbita ${current.number}, ${current.title}`} /></div> : <div className={`cover cover-${current.color}`}><span>ÓRBITA</span><strong>{current.number}</strong><div className="cover-orbit"></div><h2>{current.title}</h2><small>REVISTA DE DIVULGACIÓN CIENTÍFICA</small></div>}<div className="edition-copy"><span className="eyebrow light">EDICIÓN ACTUAL / {current.year}</span><h2>{current.title}</h2><p>{current.summary}</p><div className="edition-stats"><div><strong>{current.articleSlugs.length}</strong><span>historia web</span></div><div><strong>{currentMinutes}</strong><span>min de lectura</span></div><div><strong>{current.number}</strong><span>número</span></div></div><Link className="button light-button" href={`/ediciones/${current.slug}`}>Explorar la edición →</Link></div></div></section> : null}
 
-    <section className="latest page-shell"><div className="section-heading"><div><span className="eyebrow">PUBLICADO RECIENTEMENTE</span><h2>Últimas historias</h2></div><Link href="/articulos">Ver todos →</Link></div>{publicArticles.map((article) => <Link className="feed-row" href={`/articulos/${article.slug}`} key={article.slug}><img src={article.image} alt="" /><div><span className="eyebrow">{article.category}</span><h3>{article.title}</h3><p>{article.dek}</p></div><div className="feed-meta">{article.author}<br />{article.readingMinutes} min <span>↗</span></div></Link>)}</section>
+    {recent.length > 0 && <section className="latest page-shell"><div className="section-heading"><div><span className="eyebrow">PUBLICADO RECIENTEMENTE</span><h2>Últimas historias</h2></div><Link href="/articulos">Ver todos →</Link></div>{recent.map((article) => <Link className="feed-row" href={`/articulos/${article.slug}`} key={article.slug}><img src={article.image} alt="" /><div><span className="eyebrow">{article.category}</span><h3>{article.title}</h3><p>{article.dek}</p></div><div className="feed-meta">{article.author}<br />{article.readingMinutes} min <span>↗</span></div></Link>)}</section>}
 
     <section className="topics page-shell"><div><span className="eyebrow">EXPLORA POR TEMA</span><h2>Una curiosidad lleva a otra.</h2></div><div className="topic-list">{["Aeroespacial", "Ingeniería", "Física", "Tecnología", "Medioambiente", "Comunidad científica"].map((topic, index) => <Link href={`/articulos?tema=${encodeURIComponent(topic)}`} key={topic}><span>0{index + 1}</span>{topic}<b>→</b></Link>)}</div></section>
     <section className="newsletter"><div><span className="eyebrow light">MENSAJES DESDE ÓRBITA</span><h2>Una selección de historias, una vez al mes.</h2></div><NewsletterForm /></section>
