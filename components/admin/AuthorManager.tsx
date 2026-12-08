@@ -2,6 +2,7 @@
 
 import type { FormEvent } from "react";
 import { AUTHOR_LIMITS } from "../../lib/editorial-contract";
+import { ImageField } from "./ImageField";
 import type { Article, Author } from "./types";
 
 export type AuthorForm = Omit<Author, "id" | "articleCount">;
@@ -26,11 +27,11 @@ export function AuthorManager({ authors, articles, author, editingAuthor, busy, 
   return <div className="admin-workspace">
     <form className="admin-form" onSubmit={onSubmit}>
       <span className="eyebrow">{editingAuthor ? "EDITAR AUTOR" : "NUEVO AUTOR"}</span>
-      <label>Nombre<input required maxLength={AUTHOR_LIMITS.name} value={author.name} onChange={(event) => onChange({ ...author, name: event.target.value, slug: author.slug || slugify(event.target.value) })} /></label>
+      <label>Nombre<input required maxLength={AUTHOR_LIMITS.name} value={author.name} onChange={(event) => { const name = event.target.value; const generated = !editingAuthor && (!author.slug || author.slug === slugify(author.name)); onChange({ ...author, name, ...(generated ? { slug: slugify(name) } : {}) }); }} /></label>
       <label>Slug<input maxLength={AUTHOR_LIMITS.slug} value={author.slug} onChange={(event) => onChange({ ...author, slug: slugify(event.target.value) })} /></label>
       <label>Área<input maxLength={AUTHOR_LIMITS.area} value={author.area} onChange={(event) => onChange({ ...author, area: event.target.value })} /></label>
       <label>Descripción<textarea maxLength={AUTHOR_LIMITS.bio} value={author.bio} onChange={(event) => onChange({ ...author, bio: event.target.value })} /></label>
-      <label>Foto de perfil (URL)<input maxLength={AUTHOR_LIMITS.avatarUrl} value={author.avatarUrl || ""} onChange={(event) => onChange({ ...author, avatarUrl: event.target.value || null })} /></label>
+      <ImageField label="Foto de perfil" value={author.avatarUrl} previewClassName="admin-avatar" onChange={(avatarUrl) => onChange({ ...author, avatarUrl })} />
       <div className="admin-editor-actions"><button disabled={busy}>{editingAuthor ? "Guardar autor" : "Añadir autor"}</button>{editingAuthor !== null && <button type="button" className="admin-secondary-button" onClick={onCancel}>Cancelar</button>}</div>
     </form>
     <section className="admin-list">

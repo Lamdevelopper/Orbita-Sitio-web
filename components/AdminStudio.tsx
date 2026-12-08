@@ -8,6 +8,8 @@ import { ArticleEditor } from "./admin/ArticleEditor";
 import { AuthorManager, type AuthorForm } from "./admin/AuthorManager";
 import { CmsHealth } from "./admin/CmsHealth";
 import { EditionManager, type EditionForm } from "./admin/EditionManager";
+import { HomepageBoard } from "./admin/HomepageBoard";
+import { ImageHealth } from "./admin/ImageHealth";
 import { formatDateTime } from "./admin/formatters";
 import type { Article, ArticleForm, Author, Edition } from "./admin/types";
 import { ARTICLE_DEFAULTS, editorialSlug, PAGINATION_LIMITS } from "../lib/editorial-contract";
@@ -45,6 +47,8 @@ export function AdminStudio({ email }: { email: string }) {
   const [edition, setEdition] = useState<EditionForm>(() => createBlankEdition([]));
   const [editingArticle, setEditingArticle] = useState<Article | null>(null);
   const [articleEditorOpen, setArticleEditorOpen] = useState(false);
+  // Each open request bumps this so the effect below scrolls to the editor even when it was already open.
+  const [articleEditorRequest, setArticleEditorRequest] = useState(0);
   const [editingAuthor, setEditingAuthor] = useState<number | null>(null);
   const [editingEdition, setEditingEdition] = useState<number | null>(null);
   const [articleAuthorFilter, setArticleAuthorFilter] = useState<number | null>(null);
@@ -52,7 +56,6 @@ export function AdminStudio({ email }: { email: string }) {
   const [busy, setBusy] = useState(false);
   // ReactNode so a save confirmation can carry a link to the public page.
   const [message, setMessage] = useState<ReactNode>("");
-  const [uploadingCover, setUploadingCover] = useState(false);
   const articleMutationQueue = useRef<Promise<void>>(Promise.resolve());
   const editionDraftDirty = useRef(false);
 
@@ -70,8 +73,18 @@ export function AdminStudio({ email }: { email: string }) {
   function beginArticle(item?: Article) {
     setEditingArticle(item || null);
     setArticle(item ? { ...item, images: item.images || [], tags: item.tags || [], seoTitle: item.seoTitle || null, seoDescription: item.seoDescription || null } : createBlankArticle());
-    setArticleEditorOpen(true); setTab("articles"); window.scrollTo({ top: 0, behavior: "smooth" });
+    setArticleEditorOpen(true); setTab("articles"); setArticleEditorRequest((count) => count + 1);
   }
+  // The editor renders below the board and the catalog; bring it into view instead of jumping to the top of the page.
+  useEffect(() => {
+    if (articleEditorRequest === 0) return;
+    const frame = window.requestAnimationFrame(() => {
+      const editor = document.getElementById("article-editor-title")?.closest("section");
+      const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      editor?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [articleEditorRequest]);
   async function saveArticle(event: FormEvent) {
     event.preventDefault();
     if (article.authorId === null) { setMessage("Selecciona un autor antes de guardar."); return; }
@@ -93,7 +106,6 @@ export function AdminStudio({ email }: { email: string }) {
   }
   async function saveAuthor(event: FormEvent) { event.preventDefault(); setBusy(true); try { const url = editingAuthor ? `/api/authors/${editingAuthor}` : "/api/authors"; const response = await fetch(url, { method: editingAuthor ? "PATCH" : "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...author, slug: author.slug || slugify(author.name) }) }); const data = await response.json(); if (!response.ok) throw new Error(data.error || "No se pudo guardar el autor."); setAuthor(createBlankAuthor()); setEditingAuthor(null); setMessage("Autor guardado."); await load(); } catch (error) { setMessage(error instanceof Error ? error.message : "No se pudo guardar el autor."); } finally { setBusy(false); } }
   async function removeAuthor(item: Author) { if (!window.confirm(`¿Quitar a ${item.name}?`)) return; setBusy(true); try { const response = await fetch(`/api/authors/${item.id}`, { method: "DELETE" }); const data = await response.json(); if (!response.ok) throw new Error(data.error); setMessage("Autor eliminado."); await load(); } catch (error) { setMessage(error instanceof Error ? error.message : "No se pudo quitar el autor."); } finally { setBusy(false); } }
-  async function uploadCover(file: File) { editionDraftDirty.current = true; setUploadingCover(true); try { const formData = new FormData(); formData.append("file", file); const response = await fetch("/api/media", { method: "POST", body: formData }); const data = await response.json(); if (!response.ok) throw new Error(data.error || "No se pudo subir la imagen."); setEdition((current) => ({ ...current, coverUrl: data.url })); setMessage("Portada subida correctamente."); } catch (error) { setMessage(error instanceof Error ? error.message : "No se pudo subir la portada."); } finally { setUploadingCover(false); } }
   async function saveEdition(event: FormEvent) { event.preventDefault(); setBusy(true); try { const response = await fetch("/api/editions", { method: editingEdition ? "PATCH" : "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...edition, id: editingEdition || undefined, slug: edition.slug || slugify(edition.title) }) }); const data = await response.json(); if (!response.ok) throw new Error(data.error || "No se pudo guardar la edición."); setEditingEdition(null); editionDraftDirty.current = false; setMessage("Edición guardada."); const nextEditions = await load(); setEdition(createBlankEdition(nextEditions)); } catch (error) { setMessage(error instanceof Error ? error.message : "No se pudo guardar la edición."); } finally { setBusy(false); } }
 
   const selectAuthor = (item: Author) => { setArticleAuthorFilter(item.id); setTab("articles"); setArticleEditorOpen(false); };
@@ -101,10 +113,10 @@ export function AdminStudio({ email }: { email: string }) {
   const editEdition = (item: Edition) => { editionDraftDirty.current = true; setEditingEdition(item.id); setEdition({ ...item, publishedAt: item.publishedAt ? item.publishedAt.slice(0, 10) : null }); window.scrollTo({ top: 0, behavior: "smooth" }); };
   const changeEdition = (next: EditionForm) => { editionDraftDirty.current = true; setEdition(next); };
 
-  return <main className="admin-studio"><header><div><span className="eyebrow light">ÓRBITA · MESA EDITORIAL</span><h1>Administrar, editar y publicar.</h1><p>Sesión privada: {email}</p></div><div className="admin-header-actions"><a href="/admin/post">Importación automática</a><a href="/docs/Guia_entrega_articulos_Orbita.pdf" target="_blank" rel="noreferrer">Guía para importar</a><a href="/admin/analytics">Ver analytics</a></div></header><nav className="admin-tabs" aria-label="Secciones del CMS">{([["articles", "Artículos"], ["authors", "Autores"], ["editions", "Ediciones"], ["newsletter", "Newsletter"]] as const).map(([value, label]) => <button key={value} className={tab === value ? "active" : ""} onClick={() => setTab(value)} aria-current={tab === value ? "page" : undefined}>{label}</button>)}</nav><CmsHealth onMigrated={load} />{message && tab !== "newsletter" && <p className="admin-message" role="status">{message}</p>}
-    {tab === "articles" && <div className="admin-workspace"><ArticleCatalog articles={articles} authors={authors} editions={editions} displacedSlugs={displacedSlugs} busy={busy} authorFilter={articleAuthorFilter} onAuthorFilterChange={setArticleAuthorFilter} onEdit={beginArticle} onCreate={() => beginArticle()} onUpdate={updateArticle} onClearDisplaced={() => setDisplacedSlugs([])} />{articleEditorOpen && <ArticleEditor article={article} editingArticle={editingArticle} authors={authors} editions={editions} busy={busy} onChange={setArticle} onSubmit={saveArticle} onCancel={() => { setArticleEditorOpen(false); setEditingArticle(null); setArticle(createBlankArticle()); }} slugify={slugify} formatDate={formatDateTime} />}</div>}
+  return <main className="admin-studio"><header><div><span className="eyebrow light">ÓRBITA · MESA EDITORIAL</span><h1>Administrar, editar y publicar.</h1><p>Sesión privada: {email}</p></div><div className="admin-header-actions"><a href="/admin/post">Importación automática</a><a href="/docs/Guia_entrega_articulos_Orbita.pdf" target="_blank" rel="noreferrer">Guía para importar</a><a href="/admin/analytics">Ver analytics</a></div></header><nav className="admin-tabs" aria-label="Secciones del CMS">{([["articles", "Artículos"], ["authors", "Autores"], ["editions", "Ediciones"], ["newsletter", "Newsletter"]] as const).map(([value, label]) => <button key={value} className={tab === value ? "active" : ""} onClick={() => setTab(value)} aria-current={tab === value ? "page" : undefined}>{label}</button>)}</nav><CmsHealth onMigrated={load} /><ImageHealth onRepaired={load} />{message && tab !== "newsletter" && <p className="admin-message" role="status">{message}</p>}
+    {tab === "articles" && <div className="admin-workspace"><HomepageBoard articles={articles} busy={busy} onUpdate={updateArticle} onEdit={beginArticle} /><ArticleCatalog articles={articles} authors={authors} editions={editions} displacedSlugs={displacedSlugs} busy={busy} authorFilter={articleAuthorFilter} onAuthorFilterChange={setArticleAuthorFilter} onEdit={beginArticle} onCreate={() => beginArticle()} onUpdate={updateArticle} onClearDisplaced={() => setDisplacedSlugs([])} />{articleEditorOpen && <ArticleEditor article={article} editingArticle={editingArticle} authors={authors} editions={editions} busy={busy} onChange={setArticle} onSubmit={saveArticle} onCancel={() => { setArticleEditorOpen(false); setEditingArticle(null); setArticle(createBlankArticle()); }} slugify={slugify} formatDate={formatDateTime} />}</div>}
     {tab === "authors" && <AuthorManager authors={authors} articles={articles} author={author} editingAuthor={editingAuthor} busy={busy} onChange={setAuthor} onSubmit={saveAuthor} onCancel={() => { setEditingAuthor(null); setAuthor(createBlankAuthor()); }} onEdit={editAuthor} onRemove={removeAuthor} onViewArticles={selectAuthor} slugify={slugify} />}
-    {tab === "editions" && <EditionManager editions={editions} edition={edition} editingEdition={editingEdition} busy={busy} uploadingCover={uploadingCover} onChange={changeEdition} onSubmit={saveEdition} onCancel={() => { editionDraftDirty.current = false; setEditingEdition(null); setEdition(createBlankEdition(editions)); }} onEdit={editEdition} onUploadCover={(file) => void uploadCover(file)} slugify={slugify} />}
+    {tab === "editions" && <EditionManager editions={editions} edition={edition} editingEdition={editingEdition} busy={busy} onChange={changeEdition} onSubmit={saveEdition} onCancel={() => { editionDraftDirty.current = false; setEditingEdition(null); setEdition(createBlankEdition(editions)); }} onEdit={editEdition} slugify={slugify} />}
     {tab === "newsletter" && <AdminNewsletter />}
   </main>;
 }

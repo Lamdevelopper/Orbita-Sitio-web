@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { getDb } from "../../../../db";
 import { articles, authors } from "../../../../db/schema";
 import { checkSameOrigin, isEditor, routeError, validSlug } from "../../../../lib/api";
+import { importImageUrl } from "../../../../lib/media-store";
 import { AUTHOR_LIMITS, boundedText, editorialSlug, parseOptionalId } from "../../../../lib/editorial-contract";
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -16,7 +17,11 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     if ("slug" in body || "name" in body) updates.slug = boundedText(body.slug, AUTHOR_LIMITS.slug) || editorialSlug(String(updates.name ?? body.name), "autor");
     if ("bio" in body) updates.bio = boundedText(body.bio, AUTHOR_LIMITS.bio);
     if ("area" in body) updates.area = boundedText(body.area, AUTHOR_LIMITS.area);
-    if ("avatarUrl" in body) updates.avatarUrl = boundedText(body.avatarUrl, AUTHOR_LIMITS.avatarUrl) || null;
+    if ("avatarUrl" in body) {
+      const avatar = await importImageUrl(body.avatarUrl, AUTHOR_LIMITS.avatarUrl);
+      if ("error" in avatar) return Response.json({ error: avatar.error }, { status: 400 });
+      updates.avatarUrl = avatar.url;
+    }
     if (updates.slug && !validSlug(String(updates.slug))) return Response.json({ error: "Slug invalido" }, { status: 400 });
     const [author] = await getDb().update(authors).set(updates).where(eq(authors.id, id)).returning();
     if (!author) return Response.json({ error: "Autor no encontrado" }, { status: 404 });

@@ -67,6 +67,9 @@ Las newsletters usan revisiones: autosave incrementa `revision` y anula `testedR
   cada artículo, y lo coloca con `placeArticle()`; ver `docs/publicacion-de-articulos.md`.
 - Los artículos `scheduled` exigen `publishedAt` ISO con zona y son públicos
   cuando llega esa hora (`isPubliclyVisible` / `publicArticleFilter`).
+- Una edición estática ya existe en D1 si coincide el slug o el número impreso
+  (`number` es único en D1). En producción hay slugs como `j` o `abril2026`
+  para `junio-2026` y `abril-2026`; comparar solo por slug crearía duplicados.
 - `POST /api/admin/seed` importa solo contenido estático existente y conserva
   rangos por slot en orden de importación; no usa un rango fijo para todas las
   filas.

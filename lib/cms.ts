@@ -3,7 +3,7 @@ import { articleSections } from "./submission";
 import { getDb } from "../db";
 import { articles as articleTable, authors, editions as editionTable } from "../db/schema";
 import type { Article, Edition, Author } from "./content";
-import { EDITORIAL_LOCALE, FALLBACK_AUTHOR_NAME, isEditionColor, isPubliclyVisible } from "./editorial-contract";
+import { EDITORIAL_LOCALE, FALLBACK_AUTHOR_NAME, isEditionColor, isPubliclyVisible, isRenderableImageUrl } from "./editorial-contract";
 import { logError } from "./log";
 
 /** SQL twin of `isPubliclyVisible`: published rows plus scheduled rows whose time has come. */
@@ -51,7 +51,7 @@ function mapArticle(
     readingMinutes: row.readingMinutes,
     published: formatDate(row.publishedAt),
     publishedAt: row.publishedAt ? row.publishedAt.toISOString() : undefined,
-    image: row.heroUrl || DEFAULT_CMS_IMAGE,
+    image: isRenderableImageUrl(row.heroUrl) ? row.heroUrl : DEFAULT_CMS_IMAGE,
     imageCaption: row.heroCaption || undefined,
     // No linked edition is represented by an empty slug.  The old
     // `en-preparacion` value looked like a real route and produced broken
@@ -61,7 +61,7 @@ function mapArticle(
     seoDescription: row.seoDescription || undefined,
     sourceLabel: row.sourceLabel || undefined,
     body: articleSections(row.body, row.images?.length
-      ? new Map(row.images.map((img) => [img.ref, { url: img.url, caption: img.caption }]))
+      ? new Map(row.images.filter((img) => isRenderableImageUrl(img.url)).map((img) => [img.ref, { url: img.url, caption: img.caption }]))
       : undefined),
     homepageSlot: row.homepageSlot,
     homepageRank: row.homepageRank,
@@ -104,6 +104,15 @@ export async function cmsArticle(slug: string) {
   } catch (error) { logError("cmsArticle", error); return undefined; }
 }
 
+// The printed title ("Julio 2025") is what readers see, so its year wins over
+// `publishedAt`, which older rows set to the day they were loaded. No year
+// renders as an empty string, never as a placeholder dash.
+function editionYear(row: typeof editionTable.$inferSelect): string {
+  const fromTitle = row.title.match(/\b(?:19|20)\d{2}\b/)?.[0];
+  if (fromTitle) return fromTitle;
+  return row.publishedAt ? new Intl.DateTimeFormat(EDITORIAL_LOCALE, { year: "numeric" }).format(row.publishedAt) : "";
+}
+
 function mapEdition(row: typeof editionTable.$inferSelect, articleSlugs: string[] = []): Edition {
   // Editor-chosen cover palette wins. Legacy rows without a stored color keep
   // the derived variety (rather than making every CMS edition blue) by using
@@ -114,12 +123,13 @@ function mapEdition(row: typeof editionTable.$inferSelect, articleSlugs: string[
   return {
     slug: row.slug,
     number: String(row.number),
-    year: row.publishedAt ? new Intl.DateTimeFormat(EDITORIAL_LOCALE, { year: "numeric" }).format(row.publishedAt) : "—",
+    year: editionYear(row),
     title: row.title,
-    summary: row.summary || "Una edición de la revista Órbita.",
+    // Sin resumen se deja vacío: la UI lo omite en lugar de mostrar un texto de relleno.
+    summary: row.summary?.trim() || "",
     color,
     articleSlugs,
-    coverImage: row.coverUrl || undefined,
+    coverImage: isRenderableImageUrl(row.coverUrl) ? row.coverUrl : undefined,
     externalUrl: row.pdfUrl || row.externalUrl || undefined,
     publishedAt: row.publishedAt ? row.publishedAt.toISOString() : undefined,
   };
@@ -173,7 +183,8 @@ export async function cmsAuthors(): Promise<Author[]> {
     })
       .from(authors)
       .orderBy(asc(authors.name));
-    return rows;
+    // Una foto que el lector no puede cargar se muestra como inicial.
+    return rows.map((row) => ({ ...row, avatarUrl: isRenderableImageUrl(row.avatarUrl) ? row.avatarUrl : null }));
   }
   catch (error) { logError("cmsAuthors", error); return [] as Author[]; }
 }

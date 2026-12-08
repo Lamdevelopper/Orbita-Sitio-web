@@ -26,9 +26,9 @@ export default async function EditionsPage() {
               <div className={`cover cover-${edition.color}`}><span>ÓRBITA</span><strong>{edition.number}</strong><div className="cover-orbit" /><b className="cover-title">{edition.title}</b><small>REVISTA DE DIVULGACIÓN CIENTÍFICA</small></div>
             )}
             <div className="edition-label">
-              <span>{edition.year} · NÚMERO {edition.number}</span>
+              <span>{edition.year ? `${edition.year} · ` : ""}NÚMERO {edition.number}</span>
               <h2>{edition.title}</h2>
-              <p>{edition.summary}</p>
+              {edition.summary ? <p>{edition.summary}</p> : null}
               <b>Explorar edición <span aria-hidden="true">→</span></b>
             </div>
           </Link>

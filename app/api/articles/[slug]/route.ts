@@ -1,4 +1,5 @@
 import { eq } from "drizzle-orm";
+import { importImageUrl } from "../../../../lib/media-store";
 import { getDb } from "../../../../db";
 import { articles, authors, editions } from "../../../../db/schema";
 import { checkSameOrigin, isEditor, routeError, validSlug } from "../../../../lib/api";
@@ -33,7 +34,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ sl
     const updates: Record<string, unknown> = { updatedAt: new Date(), slug: nextSlug };
     const fieldLimits: Record<string, number> = {
       title: ARTICLE_LIMITS.title, dek: ARTICLE_LIMITS.dek, body: ARTICLE_LIMITS.body,
-      category: ARTICLE_LIMITS.category, heroUrl: ARTICLE_LIMITS.heroUrl, heroCaption: ARTICLE_LIMITS.caption,
+      category: ARTICLE_LIMITS.category, heroCaption: ARTICLE_LIMITS.caption,
       seoTitle: ARTICLE_LIMITS.seoTitle, seoDescription: ARTICLE_LIMITS.seoDescription,
       sourceLabel: ARTICLE_LIMITS.sourceLabel,
     };
@@ -45,6 +46,12 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ sl
         }
         updates[key] = key === "dek" ? value : value || null;
       }
+    }
+    // heroUrl no pasa por boundedText: recortarlo dejaba data: URIs rotos.
+    if ("heroUrl" in body) {
+      const hero = await importImageUrl(body.heroUrl, ARTICLE_LIMITS.heroUrl);
+      if ("error" in hero) return Response.json({ error: hero.error }, { status: 400 });
+      updates.heroUrl = hero.url;
     }
     if ("authorId" in body) {
       const authorId = parseOptionalId(body.authorId);

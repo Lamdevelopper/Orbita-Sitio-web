@@ -1,4 +1,5 @@
 import { and, asc, eq, ne, sql } from "drizzle-orm";
+import { importImageUrl } from "../../../lib/media-store";
 import { getDb } from "../../../db";
 import { articles, authors } from "../../../db/schema";
 import { checkSameOrigin, isEditor, routeError, validSlug } from "../../../lib/api";
@@ -23,8 +24,10 @@ export async function POST(request: Request) {
     const name = boundedText(body.name, AUTHOR_LIMITS.name);
     const slug = boundedText(body.slug, AUTHOR_LIMITS.slug) || editorialSlug(name, "autor");
     if (!name || !validSlug(slug)) return Response.json({ error: "Nombre y slug validos son obligatorios" }, { status: 400 });
+    const avatar = await importImageUrl(body.avatarUrl, AUTHOR_LIMITS.avatarUrl);
+    if ("error" in avatar) return Response.json({ error: avatar.error }, { status: 400 });
     const [author] = await getDb().insert(authors).values({
-      name, slug, bio: boundedText(body.bio, AUTHOR_LIMITS.bio), area: boundedText(body.area, AUTHOR_LIMITS.area), avatarUrl: boundedText(body.avatarUrl, AUTHOR_LIMITS.avatarUrl) || null, createdAt: new Date(),
+      name, slug, bio: boundedText(body.bio, AUTHOR_LIMITS.bio), area: boundedText(body.area, AUTHOR_LIMITS.area), avatarUrl: avatar.url, createdAt: new Date(),
     }).returning();
     return Response.json({ author }, { status: 201 });
   } catch (error) { return routeError(error); }

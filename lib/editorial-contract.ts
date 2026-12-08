@@ -14,7 +14,8 @@ export const ARTICLE_STATUS_LABELS: Record<ArticleStatus, string> = {
   draft: "Borrador", review: "En revisión", scheduled: "Programado", published: "Publicado", archived: "Archivado",
 };
 export const HOMEPAGE_SLOT_LABELS: Record<HomepageSlot, string> = {
-  hero: "Portada", featured: "Destacado", feed: "Feed", hidden: "No mostrar",
+  // "feed" se ordena por fecha en "Últimas historias"; "hidden" solo aparece en /articulos.
+  hero: "Portada", featured: "Destacado", feed: "Últimas historias", hidden: "Fuera del inicio",
 };
 export const EDITORIAL_LOCALE = "es-MX";
 export const EDITORIAL_TIMEZONE = "America/Mexico_City";
@@ -80,6 +81,16 @@ export function editorialSlug(value: string, fallback: string) {
 /** Compare editorial labels while leaving their displayed spelling intact. */
 export function editorialTextKey(value: string) {
   return value.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ");
+}
+
+/**
+ * Imagen que un lector puede cargar sin sesión: ruta del sitio o https.
+ * Un data: recortado o un http inseguro se trata como "sin imagen".
+ */
+export function isRenderableImageUrl(value: string | null | undefined): value is string {
+  if (!value) return false;
+  if (value.startsWith("/")) return !value.startsWith("//");
+  try { return new URL(value).protocol === "https:"; } catch { return false; }
 }
 
 export function boundedText(value: unknown, limit: number) {

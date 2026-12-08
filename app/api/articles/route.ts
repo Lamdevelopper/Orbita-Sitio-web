@@ -3,6 +3,7 @@ import { getDb } from "../../../db";
 import { articles, authors, editions } from "../../../db/schema";
 import { checkSameOrigin, isEditor, routeError, validSlug } from "../../../lib/api";
 import { isCreatableArticleStatus, isHomepageSlot, normalizeImages, normalizeRank, normalizeReadingMinutes, normalizeTags, boundedText, ARTICLE_LIMITS, PAGINATION_LIMITS, parseOptionalId, ARTICLE_DEFAULTS, parseScheduledAt, SCHEDULED_AT_REQUIRED } from "../../../lib/editorial-contract";
+import { importImageUrl } from "../../../lib/media-store";
 import { placeArticle } from "../../../lib/editorial";
 import { publicArticleFilter } from "../../../lib/cms";
 
@@ -71,12 +72,15 @@ export async function POST(request: Request) {
       const [edition] = await getDb().select({ id: editions.id }).from(editions).where(eq(editions.id, editionId)).limit(1);
       if (!edition) return Response.json({ error: "La edición seleccionada no existe" }, { status: 400 });
     }
+    // Imágenes externas o pegadas se copian a la biblioteca propia antes de guardar.
+    const hero = await importImageUrl(body.heroUrl, ARTICLE_LIMITS.heroUrl);
+    if ("error" in hero) return Response.json({ error: hero.error }, { status: 400 });
     const now = new Date();
     const db = getDb();
     const [created] = await db.insert(articles).values({
       title, slug, body: content, category, authorId, dek: boundedText(body.dek, ARTICLE_LIMITS.dek),
       editionId: editionId ?? null,
-      heroUrl: boundedText(body.heroUrl, ARTICLE_LIMITS.heroUrl) || null, heroCaption: boundedText(body.heroCaption, ARTICLE_LIMITS.caption) || null,
+      heroUrl: hero.url, heroCaption: boundedText(body.heroCaption, ARTICLE_LIMITS.caption) || null,
       tags: normalizeTags(body.tags),
       images: images as typeof articles.$inferInsert.images,
       homepageSlot: "hidden", homepageRank: 0, status,

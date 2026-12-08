@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, or } from "drizzle-orm";
 import { getDb } from "../../../../db";
 import { articles, authors, editions } from "../../../../db/schema";
 import { isEditor, routeError } from "../../../../lib/api";
@@ -44,10 +44,17 @@ async function migrationStatus() {
   };
 }
 
+// An edition already in D1 may carry a different slug (`junio-2026` in the
+// archive, `j` or `junio2026` in the CMS). The printed number is unique in D1,
+// so it identifies the same issue regardless of how its slug was typed.
+function sameEdition(rows: Array<{ slug: string; number: number }>, edition: typeof staticEditions[number]) {
+  const number = parseEditionNumber(edition.number);
+  return rows.some((row) => row.slug === edition.slug || (number !== undefined && row.number === number));
+}
+
 async function editionMigrationStatus() {
-  const rows = await getDb().select({ slug: editions.slug }).from(editions);
-  const existing = new Set(rows.map((row) => row.slug));
-  const pendingSlugs = staticEditions.map((edition) => edition.slug).filter((slug) => !existing.has(slug));
+  const rows = await getDb().select({ slug: editions.slug, number: editions.number }).from(editions);
+  const pendingSlugs = staticEditions.filter((edition) => !sameEdition(rows, edition)).map((edition) => edition.slug);
   return {
     total: staticEditions.length,
     migrated: staticEditions.length - pendingSlugs.length,
@@ -79,8 +86,11 @@ export async function POST(request: Request) {
       // The archive's own date keeps migrated history out of "recently published".
       const dateKey = publicationKey(article);
       // Editions are migrated first (PUT); keep the print-edition relation so edition pages stay populated.
+      const archiveNumber = parseEditionNumber(staticEditions.find((item) => item.slug === article.edition)?.number ?? "");
       const [edition] = article.edition
-        ? await db.select({ id: editions.id }).from(editions).where(eq(editions.slug, article.edition)).limit(1)
+        ? await db.select({ id: editions.id }).from(editions).where(archiveNumber !== undefined
+          ? or(eq(editions.slug, article.edition), eq(editions.number, archiveNumber))
+          : eq(editions.slug, article.edition)).limit(1)
         : [];
       const [created] = await db.insert(articles).values({
         title: article.title.slice(0, ARTICLE_LIMITS.title),
@@ -119,9 +129,9 @@ export async function PUT(request: Request) {
     const results: string[] = [];
     let imported = 0; let skipped = 0;
 
+    const rows = await db.select({ slug: editions.slug, number: editions.number }).from(editions);
     for (const edition of staticEditions) {
-      const [existing] = await db.select({ id: editions.id }).from(editions).where(eq(editions.slug, edition.slug)).limit(1);
-      if (existing) { skipped++; continue; }
+      if (sameEdition(rows, edition)) { skipped++; continue; }
 
       const months: Record<string, number> = { enero: 0, febrero: 1, marzo: 2, abril: 3, mayo: 4, junio: 5, julio: 6, agosto: 7, septiembre: 8, octubre: 9, noviembre: 10, diciembre: 11 };
       const monthMatch = edition.slug.match(/^(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)-(\d{4})$/);
@@ -140,6 +150,7 @@ export async function PUT(request: Request) {
         publishedAt,
         createdAt: new Date(),
       });
+      rows.push({ slug: edition.slug, number: parseEditionNumber(edition.number) ?? 1 });
       imported++;
       results.push(edition.slug);
     }

@@ -43,7 +43,8 @@ function RankInput({ article, busy, onCommit }: { article: Article; busy: boolea
     aria-label={`Posición de ${article.title}`}
     type="number"
     min="1"
-    disabled={busy || article.homepageSlot === "hero" || article.homepageSlot === "hidden"}
+    // Solo los destacados tienen orden visible; "Últimas historias" se ordena por fecha.
+    disabled={busy || article.homepageSlot !== "featured"}
     value={value}
     onChange={(event) => setValue(Number(event.target.value))}
     onBlur={commit}
@@ -111,7 +112,7 @@ export function ArticleCatalog({
   return <section className="admin-list admin-table-panel" aria-labelledby="article-catalog-title">
     <div className="admin-panel-title">
       <div><span className="eyebrow">ADMINISTRAR ARTÍCULOS</span><h2 id="article-catalog-title">Catálogo editorial</h2></div>
-      <button onClick={onCreate}>Nuevo artículo</button>
+      <div className="admin-header-buttons"><a className="admin-primary-link" href="/admin/post">Subir artículo</a><button type="button" className="admin-secondary-button" onClick={onCreate}>Redactar a mano</button></div>
     </div>
 
     <div className="admin-catalog-filters" role="search" aria-label="Filtrar artículos">
@@ -144,7 +145,7 @@ export function ArticleCatalog({
         }}>{(Object.entries(homepageSlotLabels) as Array<[string, string]>).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></td>
         <td><RankInput key={`${item.id}:${item.homepageSlot}:${item.homepageRank}`} article={item} busy={busy} onCommit={(rank) => { onClearDisplaced(); onUpdate(item, { homepageRank: rank }); }} /></td>
         <td>{formatDateTime(item.updatedAt)}</td>
-        <td><div className="admin-actions"><button onClick={() => onEdit(item)}>Editar</button>{item.status === "archived" ? <button onClick={() => onUpdate(item, { status: "draft" })}>Restaurar</button> : <button className="admin-danger-button" onClick={() => onUpdate(item, { status: "archived" })}>Archivar</button>}</div></td>
+        <td><div className="admin-actions"><button onClick={() => onEdit(item)}>Editar</button>{(item.status === "draft" || item.status === "review") && <button disabled={busy} onClick={() => { if (window.confirm("¿Publicar ahora “" + item.title + "”?")) onUpdate(item, { status: "published" }); }}>Publicar</button>}{item.status === "archived" ? <button onClick={() => onUpdate(item, { status: "draft" })}>Restaurar</button> : <button className="admin-danger-button" onClick={() => { if (window.confirm(`¿Archivar «${item.title}»? Deja de verse en el sitio; puedes restaurarlo desde Archivados.`)) onUpdate(item, { status: "archived" }); }}>Archivar</button>}</div></td>
       </tr>)}</tbody>
     </table></div> : <div className="admin-empty-state"><strong>No hay artículos con estos filtros.</strong><span>Prueba otra combinación o limpia los filtros para ver el catálogo completo.</span>{activeFilters && <button onClick={clearFilters}>Limpiar filtros</button>}</div>}
 

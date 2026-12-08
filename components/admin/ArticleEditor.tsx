@@ -4,6 +4,7 @@ import { useDeferredValue, type FormEvent } from "react";
 import { ARTICLE_LIMITS } from "../../lib/editorial-contract";
 import { articleSections } from "../../lib/submission";
 import { ArticlePreview } from "../ArticleText";
+import { ImageField } from "./ImageField";
 import {
   articleStatusLabels,
   homepageSlotLabels,
@@ -54,12 +55,12 @@ export function ArticleEditor({ article, editingArticle, authors, editions, busy
         <summary>Vista previa de lectura</summary>
         <div className="post-preview-body"><ArticlePreview sections={articleSections(previewBody, previewImages)} /></div>
       </details>
-      <label>URL de imagen principal<input maxLength={ARTICLE_LIMITS.heroUrl} value={article.heroUrl || ""} onChange={(event) => update({ heroUrl: event.target.value || null })} /></label>
+      <ImageField label="Imagen principal" value={article.heroUrl} onChange={(heroUrl) => update({ heroUrl })} />
       <label>Pie de imagen<input maxLength={ARTICLE_LIMITS.caption} value={article.heroCaption || ""} onChange={(event) => update({ heroCaption: event.target.value || null })} /></label>
       <label>Etiquetas <span className="admin-field-hint">separadas por comas</span><input value={article.tags.join(", ")} onChange={(event) => update({ tags: event.target.value.split(",").map((tag) => tag.trim()).filter(Boolean).slice(0, ARTICLE_LIMITS.tags) })} /></label>
       <label>SEO title<input maxLength={ARTICLE_LIMITS.seoTitle} value={article.seoTitle || ""} placeholder={article.title || "Título para buscadores"} onChange={(event) => update({ seoTitle: event.target.value || null })} /></label>
       <label>SEO description<textarea maxLength={ARTICLE_LIMITS.seoDescription} value={article.seoDescription || ""} placeholder={article.dek || "Descripción para buscadores"} onChange={(event) => update({ seoDescription: event.target.value || null })} /></label>
-      <div className="admin-pair"><label>Ubicación<select value={article.homepageSlot} onChange={(event) => update({ homepageSlot: event.target.value as HomepageSlot })}>{(Object.entries(homepageSlotLabels) as Array<[string, string]>).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label><label>Posición<input type="number" min="1" disabled={article.homepageSlot === "hero" || article.homepageSlot === "hidden"} value={article.homepageRank ?? ""} placeholder="Automática" onChange={(event) => update({ homepageRank: event.target.value ? Number(event.target.value) : undefined })} /></label></div>
+      <div className="admin-pair"><label>Ubicación<select value={article.homepageSlot} onChange={(event) => update({ homepageSlot: event.target.value as HomepageSlot })}>{(Object.entries(homepageSlotLabels) as Array<[string, string]>).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label><label>Orden en destacados<input type="number" min="1" disabled={article.homepageSlot !== "featured"} value={article.homepageRank ?? ""} placeholder="Automática" onChange={(event) => update({ homepageRank: event.target.value ? Number(event.target.value) : undefined })} /></label></div>
       <div className="admin-pair"><label>Estado<select value={article.status} onChange={(event) => update({ status: event.target.value as ArticleStatus })}>{(Object.entries(articleStatusLabels) as Array<[string, string]>).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label><label>Minutos de lectura<input type="number" min={ARTICLE_LIMITS.readingMin} max={ARTICLE_LIMITS.readingMax} value={article.readingMinutes} onChange={(event) => update({ readingMinutes: Number(event.target.value) })} /></label></div>
       {(article.status === "scheduled" || article.status === "published") && <label>{article.status === "scheduled" ? "Publicar el" : "Fecha de publicación"} <span className="admin-field-hint">{article.status === "scheduled" ? "aparece en el sitio a esta hora" : "vacía usa la fecha automática"}</span><input type="datetime-local" required={article.status === "scheduled"} value={localDateTimeValue(article.publishedAt)} onChange={(event) => update({ publishedAt: event.target.value ? new Date(event.target.value).toISOString() : null })} /></label>}
       <label className="admin-field-wide">Créditos de origen <span className="admin-field-hint">p. ej. edición impresa y páginas</span><input maxLength={ARTICLE_LIMITS.sourceLabel} value={article.sourceLabel || ""} onChange={(event) => update({ sourceLabel: event.target.value || null })} /></label>

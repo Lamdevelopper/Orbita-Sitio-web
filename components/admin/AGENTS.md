@@ -23,3 +23,8 @@
   formulario generico. Nuevos registros empiezan sin identidad o fecha inventada.
 - `ArticleEditor.tsx` preserva imagenes y permite editar tags y SEO; rank vacio
   significa agregar al final.
+
+- `HomepageBoard.tsx` opera portada y destacados con botones; el rank solo se
+  edita para `featured`. `ImageField.tsx` es el único campo de imagen del
+  admin (subir/pegar/enlace) e `ImageHealth.tsx` repara imágenes externas.
+  Ver `docs/portada-e-imagenes-cms.md`.

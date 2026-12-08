@@ -314,7 +314,7 @@ export function PostEditor({ email }: { email: string }) {
             <label>Ubicación<select value={homepageSlot} onChange={(event) => { if (isHomepageSlot(event.target.value)) setHomepageSlot(event.target.value); }}>
               {homepageSlots.map((slot) => <option key={slot} value={slot}>{HOMEPAGE_SLOT_LABELS[slot]}</option>)}
             </select></label>
-            <label>Prioridad<input type="number" min={1} placeholder="Al final" disabled={homepageSlot === "hero" || homepageSlot === "hidden"}
+            <label>Orden en destacados<input type="number" min={1} placeholder="Al final" disabled={homepageSlot !== "featured"}
               value={homepageRank} onChange={(event) => setHomepageRank(event.target.value)} /></label>
           </div>
           <label>Estado<select value={status} onChange={(event) => { if (isCreatableArticleStatus(event.target.value)) setStatus(event.target.value); }}>

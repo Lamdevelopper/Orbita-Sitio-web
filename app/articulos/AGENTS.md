@@ -10,3 +10,6 @@
   los que tienen `authors.slug` enlazan a `/autores#<slug>`.
 - `generateMetadata` respeta `seoTitle`/`seoDescription` del CMS y usa título,
   bajada e imagen del artículo como fallback.
+- El archivo `/articulos` se ordena por fecha descendente y sincroniza
+  búsqueda/categoría en la URL. La navegación entre historias y el avance del
+  listado se documentan en `docs/navegacion-feed-publico.md`.

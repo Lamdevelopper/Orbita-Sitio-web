@@ -11,11 +11,11 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const canonical = `/ediciones/${edition.slug}`;
   return {
     title: `${edition.title} · Número ${edition.number}`,
-    description: edition.summary,
+    description: edition.summary || `Órbita, número ${edition.number}: ${edition.title}.`,
     alternates: { canonical },
     openGraph: {
       title: `${edition.title} · Número ${edition.number}`,
-      description: edition.summary,
+      description: edition.summary || `Órbita, número ${edition.number}: ${edition.title}.`,
       url: `${SITE_URL}${canonical}`,
       ...(edition.coverImage ? { images: [{ url: edition.coverImage, alt: `Portada de Órbita ${edition.number}, ${edition.title}` }] } : {}),
     },
@@ -38,9 +38,9 @@ export default async function EditionPage({ params }: { params: Promise<{ slug: 
             <div className={`cover cover-${edition.color}`}><span>ÓRBITA</span><strong>{edition.number}</strong><div className="cover-orbit" /><b className="cover-title">{edition.title}</b><small>REVISTA DE DIVULGACIÓN CIENTÍFICA</small></div>
           )}
           <div>
-            <span className="eyebrow light">NÚMERO {edition.number} · {edition.year}</span>
+            <span className="eyebrow light">NÚMERO {edition.number}{edition.year ? ` · ${edition.year}` : ""}</span>
             <h1>{edition.title}</h1>
-            <p>{edition.summary}</p>
+            {edition.summary ? <p>{edition.summary}</p> : null}
             {edition.externalUrl && <a className="white-outline" href={edition.externalUrl} target="_blank" rel="noopener noreferrer">Abrir revista completa <span aria-hidden="true">↗</span><span className="sr-only">(se abre en una pestaña nueva)</span></a>}
           </div>
         </div>

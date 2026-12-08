@@ -7,6 +7,7 @@ import { ShareButton } from "../../../components/ShareButton";
 import { RichText } from "../../../components/ArticleText";
 import { SITE_URL } from "../../../lib/site-config";
 import { articleIsoDate, newsArticleJsonLd, breadcrumbJsonLd, jsonLdHtml } from "../../../lib/seo";
+import { publicationKey } from "../../../lib/recent-articles";
 
 
 export const dynamic = "force-dynamic";
@@ -44,7 +45,15 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
   const article = await getArticle(slug);
   if (!article) notFound();
 
-  const allArticles = (await getArticles()).filter((item) => item.slug !== article.slug);
+  const archive = await getArticles();
+  const allArticles = archive.filter((item) => item.slug !== article.slug);
+  // Secuencia de lectura por fecha con la misma clave que usa el feed público.
+  const chronological = [...archive].sort((a, b) =>
+    publicationKey(b).localeCompare(publicationKey(a)) || a.slug.localeCompare(b.slug),
+  );
+  const position = chronological.findIndex((item) => item.slug === article.slug);
+  const newer = position > 0 ? chronological[position - 1] : null;
+  const older = position >= 0 && position < chronological.length - 1 ? chronological[position + 1] : null;
   // An empty edition is unknown, not a shared bucket; only use edition
   // affinity for stories with a real linked edition slug.
   const sameEdition = article.edition
@@ -113,6 +122,20 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
           </div>
         </div>
       </div>
+
+      {(newer || older) && (
+        <nav className="article-pager page-shell" aria-label="Recorrer el archivo">
+          <div className="article-pager-links">
+            {newer
+              ? <Link className="article-pager-link" href={`/articulos/${newer.slug}`}><span>Más reciente</span><strong>{newer.title}</strong></Link>
+              : <span />}
+            {older
+              ? <Link className="article-pager-link article-pager-link--next" href={`/articulos/${older.slug}`}><span>Historia anterior</span><strong>{older.title}</strong></Link>
+              : <span />}
+          </div>
+          {article.category && <Link className="article-pager-topic" href={`/articulos?tema=${encodeURIComponent(article.category)}`}>Más de {article.category}</Link>}
+        </nav>
+      )}
 
       <section className="related page-shell">
         <div className="section-heading"><h2>Continúa en esta órbita</h2></div>

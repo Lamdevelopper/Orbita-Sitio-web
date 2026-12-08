@@ -14,6 +14,23 @@ export function SiteHeader() {
   // inalcanzables en móvil (antes se ocultaban con display:none).
   const [menuOpen, setMenuOpen] = useState(false);
   const menuToggle = useRef<HTMLButtonElement>(null);
+  // Oculta el header al bajar y lo devuelve al subir: más espacio para leer.
+  const [hidden, setHidden] = useState(false);
+  useEffect(() => {
+    let lastY = window.scrollY;
+    let frame = 0;
+    function onScroll() {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const y = window.scrollY;
+        if (Math.abs(y - lastY) < 6) return;
+        setHidden(y > lastY && y > 160);
+        lastY = y;
+      });
+    }
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => { window.removeEventListener("scroll", onScroll); cancelAnimationFrame(frame); };
+  }, []);
   useEffect(() => {
     if (!menuOpen) return;
     const header = menuToggle.current?.closest("header");
@@ -28,7 +45,7 @@ export function SiteHeader() {
 
   return <>
     <div className="utility-bar"><span>Divulgación científica desde la comunidad universitaria</span><span>AAFI · Facultad de Ingeniería</span></div>
-    <header className="site-header">
+    <header className="site-header" data-hidden={hidden && !menuOpen}>
       <Link href="/" className="brand" aria-label="Órbita · Divulgación AAFI, inicio">
         <img className="brand-logo" src="/brand/aafi-logo.svg" alt="" aria-hidden="true" />
         <span className="brand-copy">
@@ -46,6 +63,9 @@ export function SiteHeader() {
       </nav>
       <div className="header-end">
         <Link href="/articulos#article-query" className="search-link" aria-label="Buscar artículos">Buscar <span aria-hidden="true">↗</span></Link>
+        <Link href="/articulos#article-query" className="search-icon" aria-label="Buscar artículos">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><line x1="16.5" y1="16.5" x2="21" y2="21" /></svg>
+        </Link>
         <button
           type="button"
           ref={menuToggle}
@@ -63,5 +83,6 @@ export function SiteHeader() {
         </button>
       </div>
     </header>
+    {menuOpen && <div className="nav-scrim" aria-hidden="true" onClick={() => setMenuOpen(false)} />}
   </>;
 }

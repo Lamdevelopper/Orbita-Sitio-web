@@ -96,3 +96,13 @@ test("scheduled time requires an explicit timezone", () => {
   assert.equal(parseScheduledAt(""), null);
   assert.equal(parseScheduledAt(undefined), null);
 });
+
+test("isRenderableImageUrl rejects truncated data URIs and insecure links", async () => {
+  const { isRenderableImageUrl } = await import("../lib/editorial-contract.ts");
+  assert.equal(isRenderableImageUrl("/media/editorial/a.webp"), true);
+  assert.equal(isRenderableImageUrl("https://cdn.example.org/a.jpg"), true);
+  assert.equal(isRenderableImageUrl("data:image/jpeg;base64,/9j/4AAQ"), false);
+  assert.equal(isRenderableImageUrl("http://example.org/a.jpg"), false);
+  assert.equal(isRenderableImageUrl("//example.org/a.jpg"), false);
+  assert.equal(isRenderableImageUrl(null), false);
+});
