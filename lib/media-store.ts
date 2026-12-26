@@ -12,6 +12,32 @@ import { EDITORIAL_MEDIA_EXTENSIONS, EDITORIAL_MEDIA_MAX_BYTES } from "./editori
 type Runtime = { MEDIA?: R2Bucket };
 export type ImageResolution = { url: string | null } | { error: string };
 
+export const IMMUTABLE_CACHE = "public, max-age=31536000, immutable";
+export const UNSUPPORTED_IMAGE = "Usa una imagen JPG, PNG, WebP o GIF";
+const IMAGE_TOO_LARGE = `La imagen no puede exceder ${EDITORIAL_MEDIA_MAX_BYTES / 1024 ** 2} MB`;
+/** Un servidor externo que no contesta no debe dejar colgado el guardado del editor. */
+const REMOTE_IMAGE_TIMEOUT_MS = 12_000;
+
+/** Lee la respuesta sin pasar del límite: `content-length` puede faltar o mentir. */
+async function readBounded(response: Response, limit: number): Promise<Uint8Array | null> {
+  if (Number(response.headers.get("content-length")) > limit) return null;
+  const reader = response.body?.getReader();
+  if (!reader) return new Uint8Array();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > limit) { await reader.cancel().catch(() => undefined); return null; }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  return bytes;
+}
+
 /** Compara los bytes iniciales con el formato declarado; evita guardar HTML disfrazado de imagen. */
 export function hasImageSignature(bytes: Uint8Array, type: string) {
   if (type === "image/jpeg") return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
@@ -39,14 +65,14 @@ export function isCompleteImage(bytes: Uint8Array, type: string) {
 export async function storeImage(bytes: Uint8Array, declaredType: string): Promise<ImageResolution> {
   const type = declaredType.split(";")[0].trim().toLowerCase();
   const extension = EDITORIAL_MEDIA_EXTENSIONS[type];
-  if (!extension) return { error: "Usa una imagen JPG, PNG, WebP o GIF" };
-  if (bytes.byteLength > EDITORIAL_MEDIA_MAX_BYTES) return { error: "La imagen no puede exceder 10 MB" };
+  if (!extension) return { error: UNSUPPORTED_IMAGE };
+  if (bytes.byteLength > EDITORIAL_MEDIA_MAX_BYTES) return { error: IMAGE_TOO_LARGE };
   if (!hasImageSignature(bytes, type)) return { error: "El contenido no coincide con una imagen válida" };
   const bucket = (env as unknown as Runtime).MEDIA;
   if (!bucket) return { error: "El almacenamiento de imágenes aún no está disponible" };
   const key = `editorial/${Date.now()}-${crypto.randomUUID()}.${extension}`;
   await bucket.put(key, bytes, {
-    httpMetadata: { contentType: type, cacheControl: "public, max-age=31536000, immutable", contentDisposition: "inline" },
+    httpMetadata: { contentType: type, cacheControl: IMMUTABLE_CACHE, contentDisposition: "inline" },
   });
   return { url: `/media/${key}` };
 }
@@ -82,9 +108,13 @@ export async function importImageUrl(value: unknown, limit: number): Promise<Ima
   let url: URL;
   try { url = new URL(raw); } catch { return { error: "El enlace de la imagen no es válido" }; }
   if (url.protocol !== "https:") return { error: "Usa un enlace https o sube el archivo" };
-  const response = await fetch(url, { redirect: "follow" }).catch(() => null);
+  const signal = AbortSignal.timeout(REMOTE_IMAGE_TIMEOUT_MS);
+  const response = await fetch(url, { redirect: "follow", signal }).catch(() => null);
   if (!response?.ok) return { error: `No se pudo descargar la imagen (${response?.status ?? "sin respuesta"}). Descárgala y súbela.` };
-  const bytes = new Uint8Array(await response.arrayBuffer());
+  let bytes: Uint8Array | null;
+  try { bytes = await readBounded(response, EDITORIAL_MEDIA_MAX_BYTES); }
+  catch { return { error: "La descarga de la imagen se interrumpió. Descárgala y súbela." }; }
+  if (!bytes) return { error: IMAGE_TOO_LARGE };
   const stored = await storeImage(bytes, response.headers.get("content-type") ?? "");
   return "error" in stored
     ? { error: "El enlace no entrega una imagen pública (¿pide iniciar sesión?). Descárgala y súbela." }

@@ -69,3 +69,17 @@
   temprana. No amplia `isEditor()` ni el acceso OAuth.
 - `limits.automation` limita el endpoint server-to-server por IP. No usarlo
   para rutas humanas ni reutilizar el token en newsletters/subscribers.
+
+# Estabilidad y configuración
+
+- `api-errors.ts` es puro y convierte excepciones en estados HTTP; lanza
+  `RequestError(mensaje, status)` para errores esperados. `routeError()` en
+  `api.ts` registra solo los que marcan `log`.
+- `batch-statements.ts` guarda las escrituras masivas. Dentro de `db.batch()`
+  usa siempre constructores de Drizzle: un `db.run(sql`…`)` con parámetros falla
+  en D1. Parámetros por consulta: 100 como máximo.
+- `resilience.ts` limita la espera de lecturas públicas para caer al respaldo.
+- `dates.ts` distingue fechas sin hora (UTC) de instantes (hora de la redacción).
+- `article-writes.ts` concentra validación e inserción para el editor, el
+  importador, la automatización y la migración del archivo.
+- Los módulos que cubre `node --test` importan con extensión `.ts`.

@@ -52,6 +52,12 @@ export function writeStorage(kind: "local" | "session", key: string, value: stri
   }
 }
 
+export function removeStorage(kind: "local" | "session", key: string): void {
+  try {
+    storageFor(kind)?.removeItem(key);
+  } catch { /* almacenamiento bloqueado: no hay nada que borrar */ }
+}
+
 /** ID único sin depender de crypto.randomUUID (requiere contexto seguro). */
 export function fallbackId(): string {
   try {

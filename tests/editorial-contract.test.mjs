@@ -40,7 +40,7 @@ test("canonical article contract clamps fields and excludes archived creation", 
 
 test("schema enums stay in parity with the pure contract", () => {
   const schema = readFileSync(new URL("../db/schema.ts", import.meta.url), "utf8");
-  assert.match(schema, /import \{ ARTICLE_DEFAULTS, articleStatuses, homepageSlots \} from "\.\.\/lib\/editorial-contract"/);
+  assert.match(schema, /import \{ ARTICLE_DEFAULTS, articleStatuses, homepageSlots \} from "\.\.\/lib\/editorial-contract(?:\.ts)?"/);
   assert.match(schema, /homepage_slot[^\n]*enum: homepageSlots/);
   assert.match(schema, /status[^\n]*enum: articleStatuses/);
   assert.deepEqual([...homepageSlots], ["hero", "featured", "feed", "hidden"]);

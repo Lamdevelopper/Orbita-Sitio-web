@@ -20,7 +20,7 @@
 - `AdminStudio.tsx` es el panel principal de `/admin` (Articulos, Autores,
   Ediciones, Newsletter). El header tiene "Importacion automatica" que abre
   `/admin/post` y "Guia para importar" que abre el PDF del escritor.
-- El listado administrativo pagina `/api/articles?scope=all` en bloques de 500
+- El listado administrativo pagina `/api/articles?scope=all&view=list` en bloques de 500
   hasta `pagination.hasMore=false`; no truncar el archivo editorial tras una
   mutacion. La API sigue acotando cada respuesta publica.
 - `/admin/post` (PostEditor) requiere autenticacion ChatGPT + `EDITOR_EMAILS`
@@ -35,6 +35,8 @@
   editar para mantener el catálogo despejado.
 - `admin/types.ts` centraliza los tipos del contrato actual sin cambiar el
   esquema ni las APIs, incluyendo estados, ubicaciones y etiquetas compartidas.
+- La pestaña de artículos queda montada al cambiar de pestaña; así se conservan
+  filtros y un artículo a medio escribir.
 - La posición del catálogo se guarda al salir del campo o pulsar Enter; no se
   debe disparar una mutación de placement por cada tecla. Enter + blur se
   deduplican y `AdminStudio` serializa las mutaciones de placement.

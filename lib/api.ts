@@ -1,4 +1,6 @@
-﻿import { env } from "cloudflare:workers";
+import { env } from "cloudflare:workers";
+import { describeApiError, RequestError } from "./api-errors";
+import { logError } from "./log";
 
 type Runtime = {
   EDITOR_API_KEY?: string;
@@ -8,11 +10,12 @@ type Runtime = {
   MAX_EDITORS?: string;
 };
 
+const DEFAULT_MAX_EDITORS = 2;
+
 /** Número máximo de editores permitidos en el allowlist. Configurable vía Sites. */
 function editorLimit(): number {
-  const raw = (env as unknown as Runtime).MAX_EDITORS;
-  const max = Number(raw);
-  return Number.isSafeInteger(max) && max > 0 ? max : 2;
+  const max = Number((env as unknown as Runtime).MAX_EDITORS);
+  return Number.isSafeInteger(max) && max > 0 ? max : DEFAULT_MAX_EDITORS;
 }
 
 function configuredEmails(value?: string) { return (value ?? "").split(",").map((item) => item.trim().toLowerCase()).filter(Boolean); }
@@ -34,10 +37,19 @@ export function getAnalyticsEmails() {
  * superficie de error humano o de configuración.
  */
 export function isEditor(request: Request) {
-  const email = request.headers.get("oai-authenticated-user-email")?.toLowerCase();
-  if (!email) return false;
+  return editorAccess(request.headers.get("oai-authenticated-user-email")) === "granted";
+}
+
+/**
+ * Misma regla para el API y para las páginas de /admin. `over-limit` distingue
+ * una lista mal configurada de una cuenta ajena: antes el panel abría y cada
+ * acción respondía «No autorizado» sin explicar el motivo.
+ */
+export function editorAccess(email: string | null | undefined): "granted" | "denied" | "over-limit" {
+  if (!email) return "denied";
   const editors = getEditorEmails();
-  return editors.length > 0 && editors.length <= editorLimit() && editors.includes(email);
+  if (!editors.includes(email.toLowerCase())) return "denied";
+  return editors.length <= editorLimit() ? "granted" : "over-limit";
 }
 
 /**
@@ -78,7 +90,19 @@ export async function isCodexArticleApiClient(request: Request): Promise<boolean
 
 export function cleanText(value: unknown, max = 5000) { return typeof value === "string" ? value.trim().slice(0, max) : ""; }
 export function validSlug(value: string) { return /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value); }
-export function routeError(error: unknown) { const message = error instanceof Error ? error.message : "Error inesperado"; const databaseUnavailable = /no such table|D1 binding|DB is unavailable/i.test(message); return Response.json({ error: databaseUnavailable ? "La base editorial todav" + String.fromCharCode(237) + "a no est" + String.fromCharCode(225) + " inicializada." : "No fue posible completar la operaci" + String.fromCharCode(243) + "n." }, { status: databaseUnavailable ? 503 : 500 }); }
+/** Respuesta de error uniforme: 400/409/503 cuando la causa se conoce y log de todo fallo del servidor. */
+export function routeError(error: unknown) {
+  const { status, error: message, log } = describeApiError(error);
+  if (log) logError("api", error);
+  return Response.json({ error: message }, { status, ...(status === 503 ? { headers: { "retry-after": "5" } } : {}) });
+}
+
+/** Lee un cuerpo JSON que debe ser un objeto; cualquier otra cosa es un 400, no un 500. */
+export async function readJsonObject(request: Request): Promise<Record<string, unknown>> {
+  const body: unknown = await request.json();
+  if (!body || typeof body !== "object" || Array.isArray(body)) throw new RequestError("La solicitud debe ser un objeto JSON.");
+  return body as Record<string, unknown>;
+}
 
 /**
  * Valida que la petición venga del mismo origen (anti-CSRF por Origin).

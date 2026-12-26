@@ -1,18 +1,29 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { AdminNewsletter } from "./AdminNewsletter";
 import { ArticleCatalog } from "./admin/ArticleCatalog";
 import { ArticleEditor } from "./admin/ArticleEditor";
 import { AuthorManager, type AuthorForm } from "./admin/AuthorManager";
+import { applyPlacements, mergeSaved, predictUpdate } from "./admin/catalog-state";
 import { CmsHealth } from "./admin/CmsHealth";
 import { EditionManager, type EditionForm } from "./admin/EditionManager";
 import { HomepageBoard } from "./admin/HomepageBoard";
 import { ImageHealth } from "./admin/ImageHealth";
-import { formatDateTime } from "./admin/formatters";
-import type { Article, ArticleForm, Author, Edition } from "./admin/types";
+import { cmsRequest, errorMessage } from "./admin/request";
+import { SiteSettingsForm } from "./admin/SiteSettingsForm";
+import { Toast, type Notice } from "./admin/Toast";
+import type { Article, ArticleForm, ArticleSummary, ArticleUpdates, Author, Edition, PlacementResult } from "./admin/types";
 import { ARTICLE_DEFAULTS, editorialSlug, PAGINATION_LIMITS } from "../lib/editorial-contract";
+import { WRITER_GUIDE_PATH } from "../lib/site-config";
+import { countTopics } from "../lib/topics";
+
+const TABS = [
+  ["articles", "Artículos"], ["authors", "Autores"], ["editions", "Ediciones"], ["newsletter", "Newsletter"], ["site", "Sitio"],
+] as const;
+type Tab = typeof TABS[number][0];
+const isTab = (value: string | null): value is Tab => TABS.some(([tab]) => tab === value);
 
 const slugify = (value: string) => editorialSlug(value, "");
 
@@ -21,102 +32,274 @@ const createBlankArticle = (): ArticleForm => ({ title: "", slug: "", dek: "", b
 const createBlankAuthor = (): AuthorForm => ({ name: "", slug: "", bio: "", area: "", avatarUrl: null });
 const createBlankEdition = (editions: Edition[]): EditionForm => ({ number: Math.max(0, ...editions.map((item) => item.number)) + 1, slug: "", title: "", summary: "", coverUrl: null, coverAlt: null, externalUrl: null, pdfUrl: null, color: null, isCurrent: false, publishedAt: null });
 
+/** El catálogo no necesita el texto de cada artículo: se pide al abrir el editor. */
+function toSummary({ body, images, ...summary }: Article): ArticleSummary {
+  void body; void images;
+  return summary;
+}
+
 async function fetchAllArticles() {
-  const output: Article[] = [];
-  let offset = 0;
+  const output: ArticleSummary[] = [];
   let hasMore = true;
   while (hasMore) {
-    const response = await fetch(`/api/articles?scope=all&limit=${PAGINATION_LIMITS.editorMax}&offset=${offset}`);
-    if (!response.ok) throw new Error("No se pudo cargar el catálogo de artículos.");
-    const data = await response.json() as { articles?: Article[]; pagination?: { hasMore?: boolean } };
-    const page = data.articles || [];
+    const data = await cmsRequest<{ articles?: ArticleSummary[]; pagination?: { hasMore?: boolean } }>(
+      `/api/articles?scope=all&view=list&limit=${PAGINATION_LIMITS.editorMax}&offset=${output.length}`,
+    );
+    const page = data.articles ?? [];
     output.push(...page);
-    offset += page.length;
     hasMore = Boolean(data.pagination?.hasMore && page.length);
   }
   return output;
 }
 
+type EditorSession = { key: number; loading: true; title: string } | { key: number; loading: false; initial: ArticleForm; source: Article | null };
+
+/** Refleja pestaña y artículo abierto en la URL para recargar o compartir sin perder el lugar. */
+function syncUrl(tab: Tab, articleSlug: string | null) {
+  const params = new URLSearchParams();
+  if (tab !== "articles") params.set("tab", tab);
+  if (articleSlug) params.set("articulo", articleSlug);
+  window.history.replaceState(window.history.state, "", `${window.location.pathname}${params.size ? `?${params}` : ""}`);
+}
+
 export function AdminStudio({ email }: { email: string }) {
-  const [tab, setTab] = useState<"articles" | "authors" | "editions" | "newsletter">("articles");
-  const [articles, setArticles] = useState<Article[]>([]);
+  const [tab, setTab] = useState<Tab>("articles");
+  const [loadState, setLoadState] = useState<"loading" | "ready" | "error">("loading");
+  const [articles, setArticles] = useState<ArticleSummary[]>([]);
   const [authors, setAuthors] = useState<Author[]>([]);
   const [editions, setEditions] = useState<Edition[]>([]);
-  const [article, setArticle] = useState<ArticleForm>(createBlankArticle);
+  const [editor, setEditor] = useState<EditorSession | null>(null);
   const [author, setAuthor] = useState<AuthorForm>(createBlankAuthor);
-  const [edition, setEdition] = useState<EditionForm>(() => createBlankEdition([]));
-  const [editingArticle, setEditingArticle] = useState<Article | null>(null);
-  const [articleEditorOpen, setArticleEditorOpen] = useState(false);
-  // Each open request bumps this so the effect below scrolls to the editor even when it was already open.
-  const [articleEditorRequest, setArticleEditorRequest] = useState(0);
+  // null hasta que alguien escribe: así el número sugerido sigue al catálogo recién cargado.
+  const [editionDraft, setEditionDraft] = useState<EditionForm | null>(null);
   const [editingAuthor, setEditingAuthor] = useState<number | null>(null);
   const [editingEdition, setEditingEdition] = useState<number | null>(null);
   const [articleAuthorFilter, setArticleAuthorFilter] = useState<number | null>(null);
   const [displacedSlugs, setDisplacedSlugs] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
-  // ReactNode so a save confirmation can carry a link to the public page.
-  const [message, setMessage] = useState<ReactNode>("");
+  const [notice, setNotice] = useState<Notice | null>(null);
   const articleMutationQueue = useRef<Promise<void>>(Promise.resolve());
-  const editionDraftDirty = useRef(false);
+  const pendingMutations = useRef(0);
+  const noticeId = useRef(0);
+  const editorKey = useRef(0);
+  const tabsNav = useRef<HTMLElement>(null);
+  // En pantallas angostas las pestañas se deslizan: la activa siempre queda a la vista.
+  useEffect(() => {
+    const nav = tabsNav.current;
+    const active = nav?.querySelector<HTMLElement>("[aria-current]");
+    if (nav && active) nav.scrollLeft = active.offsetLeft - nav.offsetLeft - (nav.clientWidth - active.offsetWidth) / 2;
+  }, [tab]);
+  const latestArticles = useRef(articles);
+  useEffect(() => { latestArticles.current = articles; }, [articles]);
+  const catalogScroll = useRef(0);
+
+  // ReactNode so a save confirmation can carry a link to the public page.
+  const notify = useCallback((kind: Notice["kind"], content: ReactNode, action?: Notice["action"]) => setNotice({ id: ++noticeId.current, kind, content, action }), []);
+  const closeNotice = useCallback(() => setNotice(null), []);
 
   const load = useCallback(async () => {
-    const [articleRows, authorResponse, editionResponse] = await Promise.all([fetchAllArticles(), fetch("/api/authors?scope=all"), fetch("/api/editions?scope=all")]);
-    if (!authorResponse.ok || !editionResponse.ok) throw new Error("No se pudo cargar el CMS.");
-    const [authorData, editionData] = await Promise.all([authorResponse.json(), editionResponse.json()]);
-    const nextEditions = editionData.editions || [];
-    setArticles(articleRows); setAuthors(authorData.authors || []); setEditions(nextEditions);
-    if (!editionDraftDirty.current && editingEdition === null) setEdition(createBlankEdition(nextEditions));
-    return nextEditions as Edition[];
-  }, [editingEdition]);
-  useEffect(() => { const timer = window.setTimeout(() => { void load().catch((error) => setMessage(error instanceof Error ? error.message : "No se pudo cargar el CMS.")); }, 0); return () => window.clearTimeout(timer); }, [load]);
-
-  function beginArticle(item?: Article) {
-    setEditingArticle(item || null);
-    setArticle(item ? { ...item, images: item.images || [], tags: item.tags || [], seoTitle: item.seoTitle || null, seoDescription: item.seoDescription || null } : createBlankArticle());
-    setArticleEditorOpen(true); setTab("articles"); setArticleEditorRequest((count) => count + 1);
-  }
-  // The editor renders below the board and the catalog; bring it into view instead of jumping to the top of the page.
-  useEffect(() => {
-    if (articleEditorRequest === 0) return;
-    const frame = window.requestAnimationFrame(() => {
-      const editor = document.getElementById("article-editor-title")?.closest("section");
-      const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      editor?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [articleEditorRequest]);
-  async function saveArticle(event: FormEvent) {
-    event.preventDefault();
-    if (article.authorId === null) { setMessage("Selecciona un autor antes de guardar."); return; }
-    if (!article.category.trim()) { setMessage("Agrega una categoría antes de guardar."); return; }
-    setBusy(true);
     try {
-      const url = editingArticle ? `/api/articles/${editingArticle.slug}` : "/api/articles";
-      const response = await fetch(url, { method: editingArticle ? "PATCH" : "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(article) });
-      const data = await response.json(); if (!response.ok) throw new Error(data.error || "No se pudo guardar el artículo.");
-      const saved = data.article as Article | undefined;
-      const viewLink = saved?.status === "published" ? <> <a href={`/articulos/${saved.slug}`} target="_blank" rel="noreferrer">Ver en el sitio</a></> : null;
-      setDisplacedSlugs(data.displacedHeroSlugs || []); setMessage(<>{data.displacedHeroCount ? "Artículo guardado. La portada anterior pasó al feed para que puedas reordenarla." : "Artículo guardado."}{viewLink}</>);
-      setArticle(createBlankArticle()); setEditingArticle(null); setArticleEditorOpen(false); await load();
-    } catch (error) { setMessage(error instanceof Error ? error.message : "No se pudo guardar el artículo."); } finally { setBusy(false); }
-  }
-  function updateArticle(item: Article, updates: Record<string, unknown>) {
-    const run = async () => { setBusy(true); try { const response = await fetch(`/api/articles/${item.slug}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(updates) }); const data = await response.json(); if (!response.ok) throw new Error(data.error || "No se pudo actualizar."); setDisplacedSlugs(data.displacedHeroSlugs || []); setMessage(data.displacedHeroCount ? "Se actualizó la portada y la anterior pasó al feed." : "Artículo actualizado."); await load(); } catch (error) { setMessage(error instanceof Error ? error.message : "No se pudo actualizar."); } finally { setBusy(false); } };
-    const pending = articleMutationQueue.current.then(run, run); articleMutationQueue.current = pending.catch(() => undefined); return pending;
-  }
-  async function saveAuthor(event: FormEvent) { event.preventDefault(); setBusy(true); try { const url = editingAuthor ? `/api/authors/${editingAuthor}` : "/api/authors"; const response = await fetch(url, { method: editingAuthor ? "PATCH" : "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...author, slug: author.slug || slugify(author.name) }) }); const data = await response.json(); if (!response.ok) throw new Error(data.error || "No se pudo guardar el autor."); setAuthor(createBlankAuthor()); setEditingAuthor(null); setMessage("Autor guardado."); await load(); } catch (error) { setMessage(error instanceof Error ? error.message : "No se pudo guardar el autor."); } finally { setBusy(false); } }
-  async function removeAuthor(item: Author) { if (!window.confirm(`¿Quitar a ${item.name}?`)) return; setBusy(true); try { const response = await fetch(`/api/authors/${item.id}`, { method: "DELETE" }); const data = await response.json(); if (!response.ok) throw new Error(data.error); setMessage("Autor eliminado."); await load(); } catch (error) { setMessage(error instanceof Error ? error.message : "No se pudo quitar el autor."); } finally { setBusy(false); } }
-  async function saveEdition(event: FormEvent) { event.preventDefault(); setBusy(true); try { const response = await fetch("/api/editions", { method: editingEdition ? "PATCH" : "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...edition, id: editingEdition || undefined, slug: edition.slug || slugify(edition.title) }) }); const data = await response.json(); if (!response.ok) throw new Error(data.error || "No se pudo guardar la edición."); setEditingEdition(null); editionDraftDirty.current = false; setMessage("Edición guardada."); const nextEditions = await load(); setEdition(createBlankEdition(nextEditions)); } catch (error) { setMessage(error instanceof Error ? error.message : "No se pudo guardar la edición."); } finally { setBusy(false); } }
+      const [articleRows, authorData, editionData] = await Promise.all([
+        fetchAllArticles(),
+        cmsRequest<{ authors?: Author[] }>("/api/authors?scope=all"),
+        cmsRequest<{ editions?: Edition[] }>("/api/editions?scope=all"),
+      ]);
+      setArticles(articleRows);
+      setAuthors(authorData.authors ?? []);
+      setEditions(editionData.editions ?? []);
+      setLoadState("ready");
+    } catch (error) {
+      setLoadState((state) => state === "ready" ? state : "error");
+      notify("error", errorMessage(error));
+    }
+  }, [notify]);
 
-  const selectAuthor = (item: Author) => { setArticleAuthorFilter(item.id); setTab("articles"); setArticleEditorOpen(false); };
+  const openEditor = useCallback(async (item?: { slug: string; title: string }) => {
+    const key = ++editorKey.current;
+    catalogScroll.current = window.scrollY;
+    setTab("articles");
+    window.scrollTo({ top: 0 });
+    if (!item) {
+      setEditor({ key, loading: false, initial: createBlankArticle(), source: null });
+      return;
+    }
+    setEditor({ key, loading: true, title: item.title });
+    syncUrl("articles", item.slug);
+    try {
+      const { article } = await cmsRequest<{ article: Article }>(`/api/articles/${encodeURIComponent(item.slug)}?scope=all`);
+      if (editorKey.current === key) setEditor({ key, loading: false, initial: article, source: article });
+    } catch (error) {
+      if (editorKey.current !== key) return;
+      setEditor(null);
+      syncUrl("articles", null);
+      notify("error", errorMessage(error));
+    }
+  }, [notify]);
+
+  useEffect(() => {
+    // La URL solo se conoce en el navegador; leerla tras montar evita desajustes de hidratación.
+    const timer = window.setTimeout(() => {
+      const params = new URLSearchParams(window.location.search);
+      const requested = params.get("tab");
+      const slug = params.get("articulo");
+      if (isTab(requested)) setTab(requested);
+      if (slug) void openEditor({ slug, title: slug });
+      void load();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [load, openEditor]);
+
+  const closeEditor = useCallback(() => {
+    editorKey.current++;
+    setEditor(null);
+    syncUrl("articles", null);
+    // El catálogo siguió montado: volver al mismo punto conserva filtros y lugar.
+    window.requestAnimationFrame(() => window.scrollTo({ top: catalogScroll.current }));
+  }, []);
+
+  function changeTab(next: Tab) {
+    setTab(next);
+    syncUrl(next, next === "articles" && editor && !editor.loading ? editor.source?.slug ?? null : null);
+  }
+
+  async function saveArticle(form: ArticleForm, { force }: { force: boolean }) {
+    const source = editor && !editor.loading ? editor.source : null;
+    const result = await cmsRequest<PlacementResult>(
+      source ? `/api/articles/${encodeURIComponent(source.slug)}` : "/api/articles",
+      source ? "PATCH" : "POST",
+      source && !force ? { ...form, baseUpdatedAt: source.updatedAt } : form,
+    );
+    const saved = result.article;
+    setArticles((rows) => mergeSaved(rows, toSummary(saved), result.placements));
+    setEditor((current) => current && !current.loading ? { ...current, source: saved } : current);
+    syncUrl("articles", saved.slug);
+    setDisplacedSlugs(result.displacedHeroSlugs);
+    notify("success", <>
+      {result.displacedHeroCount ? "Artículo guardado. La portada anterior pasó a Últimas historias." : "Artículo guardado."}
+      {saved.status === "published" && <> <a href={`/articulos/${saved.slug}`} target="_blank" rel="noreferrer">Ver en el sitio</a></>}
+    </>);
+    return saved;
+  }
+
+  /**
+   * Acciones rápidas (ubicación, orden, publicar, archivar). La pantalla cambia
+   * al instante y las peticiones viajan en fila: el servidor serializa la
+   * portada y dos cambios seguidos no deben llegar en desorden. Ninguna pide
+   * confirmación si se puede revertir: el aviso ofrece «Deshacer».
+   */
+  const updateArticle = useCallback(function update(item: ArticleSummary, updates: ArticleUpdates, undoing = false) {
+    setDisplacedSlugs([]);
+    setArticles((rows) => predictUpdate(rows, item.id, updates));
+    pendingMutations.current++;
+    const run = async () => {
+      try {
+        const result = await cmsRequest<PlacementResult>(`/api/articles/${encodeURIComponent(item.slug)}`, "PATCH", updates);
+        pendingMutations.current--;
+        const { homepageSlot, homepageRank, ...saved } = toSummary(result.article);
+        setArticles((rows) => {
+          const merged = rows.map((row) => row.id === saved.id ? { ...row, ...saved } : row);
+          // Con más acciones en fila, la ubicación en pantalla ya va adelante de esta respuesta.
+          return pendingMutations.current ? merged : applyPlacements(merged, [...result.placements, { id: saved.id, homepageSlot, homepageRank }]);
+        });
+        if (undoing) {
+          notify("success", "Cambio deshecho.");
+          return;
+        }
+        const previousHero = latestArticles.current.find((row) => row.slug === result.displacedHeroSlugs[0]);
+        const undo = {
+          label: "Deshacer",
+          run: () => {
+            // Primero vuelve la portada anterior; eso libera el lugar de esta historia.
+            if (previousHero) update(previousHero, { homepageSlot: "hero" }, true);
+            update(item, {
+              homepageSlot: item.homepageSlot, homepageRank: item.homepageRank,
+              ...(updates.status ? { status: item.status, publishedAt: item.publishedAt } : {}),
+            }, true);
+          },
+        };
+        if (previousHero) setDisplacedSlugs(result.displacedHeroSlugs);
+        notify("success",
+          previousHero ? "Portada actualizada. La anterior pasó a Últimas historias."
+            : updates.status === "published" ? "Artículo publicado."
+              : updates.status === "archived" ? `«${item.title}» se archivó.`
+                : updates.status ? "Artículo restaurado como borrador." : "Inicio actualizado.",
+          undo);
+      } catch (error) {
+        pendingMutations.current--;
+        notify("error", <>No se guardó el cambio en «{item.title}». {errorMessage(error)}</>);
+        // Lo anticipado ya no vale: se vuelve a lo que hay en la base.
+        await load();
+      }
+    };
+    articleMutationQueue.current = articleMutationQueue.current.then(run, run);
+  }, [load, notify]);
+
+  /** Envuelve los guardados con formulario: bloquea el botón y muestra cualquier error. */
+  async function submitForm(event: FormEvent, task: () => Promise<void>) {
+    event.preventDefault();
+    setBusy(true);
+    try { await task(); } catch (error) { notify("error", errorMessage(error)); } finally { setBusy(false); }
+  }
+
+  const resetAuthor = () => { setEditingAuthor(null); setAuthor(createBlankAuthor()); };
+  const saveAuthor = (event: FormEvent) => submitForm(event, async () => {
+    const { author: saved } = await cmsRequest<{ author: Author }>(editingAuthor ? `/api/authors/${editingAuthor}` : "/api/authors", editingAuthor ? "PATCH" : "POST", { ...author, slug: author.slug || slugify(author.name) });
+    setAuthors((rows) => [...rows.filter((row) => row.id !== saved.id), saved].sort((a, b) => a.name.localeCompare(b.name, "es")));
+    resetAuthor();
+    notify("success", "Autor guardado.");
+  });
+  async function removeAuthor(item: Author) {
+    if (!window.confirm(`¿Quitar a ${item.name}?`)) return;
+    try {
+      await cmsRequest(`/api/authors/${item.id}`, "DELETE");
+      setAuthors((rows) => rows.filter((row) => row.id !== item.id));
+      if (editingAuthor === item.id) resetAuthor();
+      notify("success", "Autor eliminado.");
+    } catch (error) { notify("error", errorMessage(error)); }
+  }
+
+  const edition = editionDraft ?? createBlankEdition(editions);
+  const resetEdition = () => { setEditingEdition(null); setEditionDraft(null); };
+  const saveEdition = (event: FormEvent) => submitForm(event, async () => {
+    const { edition: saved } = await cmsRequest<{ edition: Edition }>("/api/editions", editingEdition ? "PATCH" : "POST", { ...edition, id: editingEdition || undefined, slug: edition.slug || slugify(edition.title) });
+    setEditions((rows) => [...rows.filter((row) => row.id !== saved.id).map((row) => saved.isCurrent && row.isCurrent ? { ...row, isCurrent: false } : row), saved].sort((a, b) => b.number - a.number));
+    resetEdition();
+    notify("success", <>Edición guardada. <a href={`/ediciones/${saved.slug}`} target="_blank" rel="noreferrer">Ver en el sitio</a></>);
+  });
+
+  const viewAuthorArticles = (item: Author) => { setArticleAuthorFilter(item.id); changeTab("articles"); };
   const editAuthor = (item: Author) => { setEditingAuthor(item.id); setAuthor({ name: item.name, slug: item.slug, bio: item.bio, area: item.area, avatarUrl: item.avatarUrl }); window.scrollTo({ top: 0, behavior: "smooth" }); };
-  const editEdition = (item: Edition) => { editionDraftDirty.current = true; setEditingEdition(item.id); setEdition({ ...item, publishedAt: item.publishedAt ? item.publishedAt.slice(0, 10) : null }); window.scrollTo({ top: 0, behavior: "smooth" }); };
-  const changeEdition = (next: EditionForm) => { editionDraftDirty.current = true; setEdition(next); };
+  const editEdition = (item: Edition) => { setEditingEdition(item.id); setEditionDraft({ ...item, publishedAt: item.publishedAt ? item.publishedAt.slice(0, 10) : null }); window.scrollTo({ top: 0, behavior: "smooth" }); };
+  const categories = useMemo(() => countTopics(articles).map(({ label }) => label), [articles]);
+  const editArticle = useCallback((item: ArticleSummary) => { void openEditor(item); }, [openEditor]);
+  const createArticle = useCallback(() => { void openEditor(); }, [openEditor]);
+  const loading = loadState === "loading";
 
-  return <main className="admin-studio"><header><div><span className="eyebrow light">ÓRBITA · MESA EDITORIAL</span><h1>Administrar, editar y publicar.</h1><p>Sesión privada: {email}</p></div><div className="admin-header-actions"><a href="/admin/post">Importación automática</a><a href="/docs/Guia_entrega_articulos_Orbita.pdf" target="_blank" rel="noreferrer">Guía para importar</a><a href="/admin/analytics">Ver analytics</a></div></header><nav className="admin-tabs" aria-label="Secciones del CMS">{([["articles", "Artículos"], ["authors", "Autores"], ["editions", "Ediciones"], ["newsletter", "Newsletter"]] as const).map(([value, label]) => <button key={value} className={tab === value ? "active" : ""} onClick={() => setTab(value)} aria-current={tab === value ? "page" : undefined}>{label}</button>)}</nav><CmsHealth onMigrated={load} /><ImageHealth onRepaired={load} />{message && tab !== "newsletter" && <p className="admin-message" role="status">{message}</p>}
-    {tab === "articles" && <div className="admin-workspace"><HomepageBoard articles={articles} busy={busy} onUpdate={updateArticle} onEdit={beginArticle} /><ArticleCatalog articles={articles} authors={authors} editions={editions} displacedSlugs={displacedSlugs} busy={busy} authorFilter={articleAuthorFilter} onAuthorFilterChange={setArticleAuthorFilter} onEdit={beginArticle} onCreate={() => beginArticle()} onUpdate={updateArticle} onClearDisplaced={() => setDisplacedSlugs([])} />{articleEditorOpen && <ArticleEditor article={article} editingArticle={editingArticle} authors={authors} editions={editions} busy={busy} onChange={setArticle} onSubmit={saveArticle} onCancel={() => { setArticleEditorOpen(false); setEditingArticle(null); setArticle(createBlankArticle()); }} slugify={slugify} formatDate={formatDateTime} />}</div>}
-    {tab === "authors" && <AuthorManager authors={authors} articles={articles} author={author} editingAuthor={editingAuthor} busy={busy} onChange={setAuthor} onSubmit={saveAuthor} onCancel={() => { setEditingAuthor(null); setAuthor(createBlankAuthor()); }} onEdit={editAuthor} onRemove={removeAuthor} onViewArticles={selectAuthor} slugify={slugify} />}
-    {tab === "editions" && <EditionManager editions={editions} edition={edition} editingEdition={editingEdition} busy={busy} onChange={changeEdition} onSubmit={saveEdition} onCancel={() => { editionDraftDirty.current = false; setEditingEdition(null); setEdition(createBlankEdition(editions)); }} onEdit={editEdition} slugify={slugify} />}
+  return <div className="admin-studio">
+    <header>
+      <div><h1>Mesa editorial</h1><p>Sesión de {email}</p></div>
+      <div className="admin-header-actions"><a href="/admin/post">Importación automática</a><a href={WRITER_GUIDE_PATH} target="_blank" rel="noreferrer">Guía para escritores</a><a href="/admin/analytics">Audiencia</a></div>
+    </header>
+    <nav ref={tabsNav} className="admin-tabs" aria-label="Secciones del CMS">{TABS.map(([value, label]) => <button type="button" key={value} className={tab === value ? "active" : ""} onClick={() => changeTab(value)} aria-current={tab === value ? "page" : undefined}>{label}</button>)}</nav>
+    <CmsHealth onMigrated={load} />
+    {tab === "articles" && !editor && <ImageHealth onRepaired={load} />}
+    {loadState === "error" && <p className="admin-message" role="alert">No se pudo cargar el CMS. <button type="button" className="admin-secondary-button" onClick={() => { setLoadState("loading"); void load(); }}>Reintentar</button></p>}
+
+    {/* La pestaña queda montada para no perder un artículo a medio escribir ni los filtros. */}
+    <div hidden={tab !== "articles"}>
+      {editor && <div className="admin-workspace">
+        {editor.loading ? <section className="admin-list admin-table-panel" role="status"><h2>{editor.title}</h2><p>Abriendo el artículo…</p></section>
+          : <ArticleEditor key={editor.key} initial={editor.initial} source={editor.source} authors={authors} editions={editions} categories={categories} onSave={saveArticle} onReload={(slug) => void openEditor({ slug, title: slug })} onClose={closeEditor} />}
+      </div>}
+      <div className="admin-workspace" hidden={editor !== null}>
+        <HomepageBoard articles={articles} onUpdate={updateArticle} onEdit={editArticle} />
+        <ArticleCatalog articles={articles} authors={authors} editions={editions} displacedSlugs={displacedSlugs} loading={loading} authorFilter={articleAuthorFilter} onAuthorFilterChange={setArticleAuthorFilter} onEdit={editArticle} onCreate={createArticle} onUpdate={updateArticle} />
+      </div>
+    </div>
+    {tab === "authors" && <AuthorManager authors={authors} articles={articles} author={author} editingAuthor={editingAuthor} busy={busy} onChange={setAuthor} onSubmit={saveAuthor} onCancel={resetAuthor} onEdit={editAuthor} onRemove={removeAuthor} onViewArticles={viewAuthorArticles} slugify={slugify} />}
+    {tab === "editions" && <EditionManager editions={editions} edition={edition} editingEdition={editingEdition} busy={busy} onChange={setEditionDraft} onSubmit={saveEdition} onCancel={resetEdition} onEdit={editEdition} slugify={slugify} />}
     {tab === "newsletter" && <AdminNewsletter />}
-  </main>;
+    {tab === "site" && <SiteSettingsForm onSaved={() => notify("success", <>Sitio actualizado. <a href="/" target="_blank" rel="noreferrer">Ver el inicio</a></>)} onError={(message) => notify("error", message)} />}
+    <Toast notice={notice} onClose={closeNotice} />
+  </div>;
 }

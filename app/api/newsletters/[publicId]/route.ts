@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { getDb } from "../../../../db";
 import { newsletterCampaigns } from "../../../../db/schema";
-import { routeError } from "../../../../lib/api";
+import { readJsonObject, routeError } from "../../../../lib/api";
 import { validateNewsletterContent } from "../../../../lib/newsletter-model";
 import { adminGuard, campaignDto, editorEmail, writeAudit } from "../../../../lib/newsletter-service";
 
@@ -23,7 +23,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ pu
     const [current] = await getDb().select().from(newsletterCampaigns).where(eq(newsletterCampaigns.publicId, publicId)).limit(1);
     if (!current) return Response.json({ error: "Newsletter no encontrada" }, { status: 404 });
     if (current.status !== "draft") return Response.json({ error: "Solo los borradores se pueden editar" }, { status: 409 });
-    const body = await request.json() as Record<string, unknown>;
+    const body = await readJsonObject(request);
     const content = validateNewsletterContent(body.content ?? body);
     const revision = current.revision + 1;
     const [updated] = await getDb().update(newsletterCampaigns).set({

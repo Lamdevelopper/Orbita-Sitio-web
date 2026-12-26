@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useDeferredValue, useEffect, useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
 import type { Article } from "../lib/content";
 import { DISPLAY_LIMITS, editorialTextKey } from "../lib/editorial-contract";
 import { readStorage, writeStorage } from "../lib/safe-storage";
+import { countTopics } from "../lib/topics";
+import { SafeImage } from "./SafeImage";
 import { Button } from "./ui/button";
 import { track } from "./Analytics";
 
@@ -18,21 +20,31 @@ const VISIBLE_STORAGE_KEY = "orbita:articulos:visibles";
 export function ArticleExplorer({ articles, initialCategory, initialQuery }: Props) {
   const [query, setQuery] = useState(initialQuery ?? "");
   const [visible, setVisible] = useState<number>(PAGE_SIZE);
-  const { categories, index } = useMemo(() => {
-    const categories = new Map<string, string>();
-    const index = articles.map((article) => {
-      const key = editorialTextKey(article.category);
-      if (key && !categories.has(key)) categories.set(key, article.category.trim());
-      return { article, key, text: editorialTextKey(`${article.title} ${article.dek} ${article.author} ${article.category}`) };
-    });
-    return { categories, index };
+  const [allTopics, setAllTopics] = useState(false);
+  const { topics, categories, index } = useMemo(() => {
+    const topics = countTopics(articles);
+    return {
+      topics,
+      categories: new Map(topics.map(({ key, label }) => [key, label])),
+      index: articles.map((article) => ({
+        article,
+        key: editorialTextKey(article.category),
+        text: editorialTextKey(`${article.title} ${article.dek} ${article.author} ${article.category}`),
+      })),
+    };
   }, [articles]);
   const [category, setCategory] = useState(() => {
     const key = editorialTextKey(initialCategory ?? "");
     return categories.has(key) ? key : "";
   });
-  const search = editorialTextKey(query);
-  const filtered = index.filter(({ key, text }) => (!category || key === category) && text.includes(search));
+  // Escribir nunca espera a que se filtre el archivo completo.
+  const search = editorialTextKey(useDeferredValue(query));
+  const filtered = useMemo(
+    () => index.filter(({ key, text }) => (!category || key === category) && text.includes(search)),
+    [index, category, search],
+  );
+  // Las categorías frecuentes bastan; la activa se muestra aunque sea de las raras.
+  const shownTopics = allTopics ? topics : topics.filter(({ key }, position) => position < DISPLAY_LIMITS.categoryChips || key === category);
 
   // Restaura cuántas tarjetas se habían cargado; el mínimo siempre es una página.
   useEffect(() => {
@@ -79,7 +91,7 @@ export function ArticleExplorer({ articles, initialCategory, initialQuery }: Pro
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    track("search_used", { query: query.slice(0, 80), results: filtered.length });
+    track("search_used", { query: query.slice(0, DISPLAY_LIMITS.searchQuery), results: filtered.length });
   }
 
   const hasFilters = Boolean(query.trim() || category);
@@ -98,7 +110,8 @@ export function ArticleExplorer({ articles, initialCategory, initialQuery }: Pro
     </form>
     <div className="filter-row" role="group" aria-label="Filtros por categoría">
       <Button type="button" variant={!category ? "default" : "outline"} onClick={() => filterBy("")} aria-pressed={!category}>Todos</Button>
-      {[...categories].map(([key, label]) => <Button type="button" key={key} variant={category === key ? "default" : "outline"} onClick={() => filterBy(key)} aria-pressed={category === key}>{label}</Button>)}
+      {shownTopics.map(({ key, label, count }) => <Button type="button" key={key} variant={category === key ? "default" : "outline"} onClick={() => filterBy(key)} aria-pressed={category === key}>{label} <span className="filter-count">{count}</span></Button>)}
+      {topics.length > DISPLAY_LIMITS.categoryChips && <Button type="button" variant="ghost" onClick={() => setAllTopics((open) => !open)} aria-expanded={allTopics}>{allTopics ? "Menos temas" : "Más temas"}</Button>}
     </div>
     <div className="article-results-bar">
       <p className="article-result-count" role="status">{shown} de {filtered.length} {filtered.length === 1 ? "historia" : "historias"}</p>
@@ -106,7 +119,7 @@ export function ArticleExplorer({ articles, initialCategory, initialQuery }: Pro
     </div>
     <div className="article-grid">
       {filtered.slice(0, visible).map(({ article }, position) => <Link href={`/articulos/${article.slug}`} className={position === 0 ? "article-tile wide" : "article-tile"} key={article.slug}>
-        <img src={article.image} alt="" loading={position === 0 ? "eager" : "lazy"} decoding="async" />
+        <SafeImage src={article.image} alt="" priority={position === 0} />
         <div>
           <span className="eyebrow">{article.category}</span>
           <h2>{article.title}</h2>

@@ -1,5 +1,5 @@
 import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
-import { ARTICLE_DEFAULTS, articleStatuses, homepageSlots } from "../lib/editorial-contract";
+import { ARTICLE_DEFAULTS, articleStatuses, homepageSlots } from "../lib/editorial-contract.ts";
 
 export const authors = sqliteTable("authors", {
   id: integer("id").primaryKey({ autoIncrement: true }),
@@ -65,6 +65,13 @@ export const editorialLocks = sqliteTable("editorial_locks", {
   scope: text("scope").primaryKey(),
   owner: text("owner").notNull(),
   leaseExpiresAt: integer("lease_expires_at").notNull(),
+});
+
+/** Editable site copy; a missing key uses the default declared in lib/site-settings-model.ts. */
+export const siteSettings = sqliteTable("site_settings", {
+  settingKey: text("setting_key").primaryKey(),
+  value: text("value").notNull(),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
 });
 
 export const audienceEvents = sqliteTable("audience_events", {

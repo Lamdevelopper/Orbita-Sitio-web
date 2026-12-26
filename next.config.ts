@@ -30,7 +30,7 @@ const nextConfig: NextConfig = {
       },
       // Cache static assets aggressively
       {
-        source: "/:file(brand/.*|articles/.*|editions/.*|favicon.*|apple-touch-icon.*|og.(png|jpg)|llms.txt)",
+        source: "/:file(brand/.*|articles/.*|editions/.*|favicon.*|apple-touch-icon.*|og.(png|jpg))",
         headers: [
           {
             key: "Cache-Control",

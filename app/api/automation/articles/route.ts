@@ -4,7 +4,7 @@ import { articles, authors, editions } from "../../../../db/schema";
 import { checkSameOrigin, cleanText, isCodexArticleApiClient, routeError, validSlug } from "../../../../lib/api";
 import { checkRateLimit, getClientIp, limits } from "../../../../lib/rate-limit";
 import { ARTICLE_DEFAULTS, ARTICLE_LIMITS, isCreatableArticleStatus, normalizeImages, normalizeReadingMinutes, normalizeTags } from "../../../../lib/editorial-contract";
-import { placeArticle } from "../../../../lib/editorial";
+import { createArticle } from "../../../../lib/article-writes";
 
 const MAX_BODY_BYTES = 120_000;
 
@@ -27,10 +27,6 @@ function sameOriginMediaUrl(value: unknown, requestOrigin: string, maxLength: nu
   } catch {
     return null;
   }
-}
-
-function isUniqueSlugError(error: unknown): boolean {
-  return error instanceof Error && /unique.*articles[_ ]slug|articles\.slug/i.test(error.message);
 }
 
 /**
@@ -78,7 +74,11 @@ export async function POST(request: Request) {
       return Response.json({ error: "Cuerpo demasiado grande" }, { status: 413 });
     }
 
-    const body = JSON.parse(rawBody) as Record<string, unknown>;
+    const parsed: unknown = JSON.parse(rawBody);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return Response.json({ error: "El cuerpo debe ser un objeto JSON" }, { status: 400 });
+    }
+    const body = parsed as Record<string, unknown>;
     const title = cleanText(body.title, ARTICLE_LIMITS.title);
     const slug = cleanText(body.slug, ARTICLE_LIMITS.slug);
     const content = cleanText(body.body, ARTICLE_LIMITS.body);
@@ -137,8 +137,7 @@ export async function POST(request: Request) {
       if (!edition) return Response.json({ error: "editionId no existe" }, { status: 400 });
     }
 
-    const now = new Date();
-    const [created] = await db.insert(articles).values({
+    const placement = await createArticle({
       title,
       slug,
       body: content,
@@ -148,8 +147,6 @@ export async function POST(request: Request) {
       dek: cleanText(body.dek, ARTICLE_LIMITS.dek),
       heroUrl,
       heroCaption: cleanText(body.heroCaption, ARTICLE_LIMITS.caption) || null,
-      homepageSlot: "hidden",
-      homepageRank: 0,
       tags,
       images,
       status: requestedStatus,
@@ -157,19 +154,7 @@ export async function POST(request: Request) {
       seoTitle: cleanText(body.seoTitle, ARTICLE_LIMITS.seoTitle) || null,
       seoDescription: cleanText(body.seoDescription, ARTICLE_LIMITS.seoDescription) || null,
       publishedAt: null,
-      createdAt: now,
-      updatedAt: now,
-    }).returning();
-
-    let placement;
-    try {
-      placement = await placeArticle(created.id, "hidden", 0);
-    } catch (error) {
-      // Placement is a second D1 batch because the auto-increment id is only
-      // known after INSERT; remove the hidden row on failure so the slug can be retried.
-      await db.delete(articles).where(eq(articles.id, created.id));
-      throw error;
-    }
+    }, "hidden");
     return Response.json({
       success: true,
       idempotencyKey,
@@ -177,8 +162,6 @@ export async function POST(request: Request) {
       automationScope: "draft-review-hidden",
     }, { status: 201, headers: { "Cache-Control": "no-store" } });
   } catch (error) {
-    if (isUniqueSlugError(error)) return Response.json({ error: "El slug ya existe" }, { status: 409 });
-    if (error instanceof SyntaxError) return Response.json({ error: "JSON invalido" }, { status: 400 });
     return routeError(error);
   }
 }

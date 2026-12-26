@@ -1,11 +1,11 @@
-import { routeError } from "../../../../lib/api";
+import { readJsonObject, routeError } from "../../../../lib/api";
 import { adminGuard, editorEmail, suppressSubscriber, writeAudit } from "../../../../lib/newsletter-service";
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const denied = adminGuard(request);
   if (denied) return denied;
   try {
-    const body = await request.json() as Record<string, unknown>;
+    const body = await readJsonObject(request);
     const id = Number((await params).id);
     if (!Number.isInteger(id) || body.status !== "unsubscribed") return Response.json({ error: "Solo se permite suprimir" }, { status: 400 });
     const subscriber = await suppressSubscriber(id);

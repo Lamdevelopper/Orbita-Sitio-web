@@ -1,11 +1,11 @@
-import { routeError } from "../../../../lib/api";
+import { readJsonObject, routeError } from "../../../../lib/api";
 import { adminGuard, listMaskedSubscribers } from "../../../../lib/newsletter-service";
 
 export async function POST(request: Request) {
   const denied = adminGuard(request);
   if (denied) return denied;
   try {
-    const body = await request.json() as Record<string, unknown>;
+    const body = await readJsonObject(request);
     const subscribers = await listMaskedSubscribers({ exactEmail: typeof body.email === "string" ? body.email : "" });
     return Response.json({ subscribers });
   } catch (error) {

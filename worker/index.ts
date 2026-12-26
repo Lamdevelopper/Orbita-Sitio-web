@@ -1,6 +1,7 @@
 /** Cloudflare Worker entry point for the vinext-starter template. */
 import { handleImageOptimization, DEFAULT_DEVICE_SIZES, DEFAULT_IMAGE_SIZES } from "vinext/server/image-optimization";
 import handler from "vinext/server/app-router-entry";
+import { SITE_HOST } from "../lib/site-config";
 
 interface Env {
   ASSETS: Fetcher;
@@ -19,9 +20,6 @@ interface ExecutionContext {
   passThroughOnException(): void;
 }
 
-// Host canonico: cualquier subdominio propio (www.) se consolida aqui con un
-// 308 permanente para que los motores solo vean un origen de contenido.
-const CANONICAL_HOST = "orbitadivulgacion.com";
 
 // Image security config. SVG sources with .svg extension auto-skip the
 // optimization endpoint on the client side (served directly, no proxy).
@@ -33,8 +31,10 @@ const worker = {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
 
-    if (url.hostname.endsWith("." + CANONICAL_HOST)) {
-      return Response.redirect(`https://${CANONICAL_HOST}${url.pathname}${url.search}`, 308);
+    // Cualquier subdominio propio (www.) se consolida con un 308 permanente
+    // para que los motores solo vean un origen de contenido.
+    if (url.hostname.endsWith("." + SITE_HOST)) {
+      return Response.redirect(`https://${SITE_HOST}${url.pathname}${url.search}`, 308);
     }
 
     if (url.pathname === "/_vinext/image") {

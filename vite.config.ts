@@ -1,5 +1,5 @@
 import vinext from "vinext";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import hostingConfig from "./.openai/hosting.json";
 import { sites } from "./build/sites-vite-plugin";
 
@@ -33,6 +33,22 @@ const localBindingConfig = {
     : [],
 };
 
+/**
+ * En Windows, vinext escribe las fuentes locales con ruta de disco
+ * (`C:/…\\.vinext/fonts/`) y el navegador no puede pedirlas: en desarrollo se
+ * veía Arial. El build de producción usa rutas de assets y no lo necesita.
+ */
+const localFontUrls: Plugin = {
+  name: "orbita:local-font-urls",
+  apply: "serve",
+  enforce: "post",
+  transform(code) {
+    if (!code.includes(".vinext")) return;
+    const fixed = code.replace(/[A-Za-z]:[^"'()]*?[\\/]+\.vinext[\\/]+fonts[\\/]+/g, "/.vinext/fonts/");
+    return fixed === code ? undefined : { code: fixed, map: null };
+  },
+};
+
 export default defineConfig(async () => {
   // Keep Wrangler and Miniflare state project-local. These are non-secret tool
   // settings; application environment belongs in ignored `.env*` files.
@@ -49,6 +65,7 @@ export default defineConfig(async () => {
       : undefined,
     plugins: [
       vinext(),
+      localFontUrls,
       sites(),
       cloudflare({
         viteEnvironment: { name: "rsc", childEnvironments: ["ssr"] },

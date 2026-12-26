@@ -31,6 +31,20 @@ const eslintConfig = defineConfig([
     // Local one-off generators are not application source.
     "write_rss.js",
     "write_rss.cjs",
+    // Generated output, audits and tool folders: linting them hid real findings among 1,800 warnings.
+    "dist/**",
+    "output/**",
+    "tmp/**",
+    "test-results/**",
+    "playwright-report/**",
+    "screenshots/**",
+    "orbitadivulgacion.com-audit/**",
+    ".claude/**",
+    ".feature-dev/**",
+    ".playwright-mcp/**",
+    ".sites-deploy/**",
+    ".wrangler/**",
+    ".zcode/**",
   ]),
 ]);
 

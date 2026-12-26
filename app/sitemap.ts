@@ -1,5 +1,5 @@
 import type { MetadataRoute } from "next";
-import { SITE_URL } from "../lib/site-config";
+import { SITE_INFO_PAGES, SITE_SECTIONS, SITE_URL } from "../lib/site-config";
 import { getArticles, getEditions } from "../lib/content";
 import { monthYearToIso } from "../lib/seo";
 
@@ -23,7 +23,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const sectionsLastmod = contentDates.sort().at(-1);
 
   const urls: MetadataRoute.Sitemap = [
-    "", "/articulos", "/ediciones", "/autores", "/acerca", "/privacidad",
+    "", ...[...SITE_SECTIONS, ...SITE_INFO_PAGES].map(({ href }) => href),
   ].map((path) => ({
     url: `${SITE_URL}${path}`,
     ...(sectionsLastmod ? { lastModified: sectionsLastmod } : {}),

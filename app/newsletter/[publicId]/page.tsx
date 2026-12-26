@@ -18,7 +18,7 @@ export default async function PublicNewsletterPage({ params }: { params: Promise
   const html = campaign.contentHtml.replaceAll(UNSUBSCRIBE_PLACEHOLDER, settings.contactUrl || settings.privacyUrl);
   // Div, no <main>: el layout raíz ya provee el landmark principal.
   return <div className="page-shell" style={{ maxWidth: 800, paddingBlock: 48 }}>
-    <p className="eyebrow">MENSAJES DESDE ÓRBITA</p>
+    <p className="eyebrow">Mensajes desde Órbita</p>
     <h1>{campaign.subject}</h1>
     {campaign.preheader && <p style={{ color: "#626873" }}>{campaign.preheader}</p>}
     <iframe title={campaign.subject} sandbox="allow-popups allow-popups-to-escape-sandbox" srcDoc={html} style={{ width: "100%", minHeight: 760, border: 0, background: "white" }} />

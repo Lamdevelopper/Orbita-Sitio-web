@@ -161,7 +161,8 @@ de datos probado.
 `.openai/hosting.json` solo contiene el `project_id` y los nombres lógicos de
 los bindings `DB` y `MEDIA`. Los valores operativos se administran en Sites.
 
-- `EDITOR_EMAILS`: lista de editores autorizados, separada por comas.
+- `EDITOR_EMAILS`: lista de editores autorizados, separada por comas. Si supera
+  `MAX_EDITORS`, el panel se bloquea para todos y lo explica en pantalla.
 - `ANALYTICS_OWNER`: propietarios del panel de analítica, separados por comas;
   si no existe, se usa la lista de `EDITOR_EMAILS`.
 - `EDITOR_API_KEY`: legado; no usarlo para la API de Codex.
@@ -182,6 +183,8 @@ configuración de producción.
 - Portada y rutas críticas responden `200` con D1 disponible y en el escenario
   de fallback.
 - Las migraciones están incluidas y la edición actual está definida en el CMS.
+  `0010_site_settings.sql` solo crea una tabla: sin ella el sitio funciona con
+  los textos de fábrica y la pestaña **Sitio** no puede guardar.
 - No hay excepciones nuevas en logs después de las pruebas de humo.
 - Existe una versión anterior conocida y se probó el procedimiento de rollback.
 

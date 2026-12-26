@@ -51,7 +51,7 @@ test("renderer escapa pegado HTML y siempre agrega footer HTML/texto", () => {
   const rendered = renderNewsletter(validateNewsletterContent(content), footer, UNSUBSCRIBE_PLACEHOLDER, "https://orbitadivulgacion.com/newsletter/demo");
   assert.equal(rendered.html.includes("<script>alert"), false);
   assert.ok(rendered.html.includes("&lt;script&gt;"));
-  for (const expected of ["Orbita", "Calle 1", "Privacidad", "Contacto", "Ver en navegador", "Anular suscripcion"]) assert.ok(rendered.html.includes(expected));
+  for (const expected of ["Orbita", "Calle 1", "Privacidad", "Contacto", "Ver en navegador", "Anular suscripción"]) assert.ok(rendered.html.includes(expected));
   assert.ok(rendered.text.includes(UNSUBSCRIBE_PLACEHOLDER));
 });
 

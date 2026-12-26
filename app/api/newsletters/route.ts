@@ -1,7 +1,7 @@
 import { desc, eq } from "drizzle-orm";
 import { getDb } from "../../../db";
 import { newsletterCampaigns } from "../../../db/schema";
-import { routeError } from "../../../lib/api";
+import { readJsonObject, routeError } from "../../../lib/api";
 import { validateNewsletterContent } from "../../../lib/newsletter-model";
 import { adminGuard, campaignDto, editorEmail, hashActor, newPublicId, writeAudit } from "../../../lib/newsletter-service";
 
@@ -22,7 +22,7 @@ export async function POST(request: Request) {
   const denied = adminGuard(request);
   if (denied) return denied;
   try {
-    const body = await request.json() as Record<string, unknown>;
+    const body = await readJsonObject(request);
     const content = validateNewsletterContent(body.content ?? body);
     const actor = editorEmail(request);
     const now = new Date();

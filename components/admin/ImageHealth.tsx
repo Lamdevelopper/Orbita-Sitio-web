@@ -37,8 +37,8 @@ export function ImageHealth({ onRepaired }: { onRepaired: () => Promise<unknown>
 
   if (!problems.length && !message) return null;
   return <div className="admin-message" role="status">
-    {problems.length > 0 && <>{problems.length === 1 ? "1 imagen depende de un enlace externo o está dañada" : problems.length + " imágenes dependen de enlaces externos o están dañadas"} y pueden no verse en el sitio.{" "}
-      <button type="button" className="admin-secondary-button" disabled={busy} onClick={() => void repair()}>{busy ? "Copiando…" : "Copiar a la biblioteca"}</button></>}
+    {problems.length > 0 && <div className="admin-message-action"><p>{problems.length === 1 ? "1 imagen depende de un enlace externo o está dañada" : problems.length + " imágenes dependen de enlaces externos o están dañadas"} y pueden no verse en el sitio.</p>
+      <button type="button" className="admin-secondary-button" disabled={busy} onClick={() => void repair()}>{busy ? "Copiando…" : "Copiar a la biblioteca"}</button></div>}
     {message && <p>{message}</p>}
     {pending && pending.length > 0 && <><p>Vuelve a subir estas imágenes desde su ficha:</p><ul className="admin-image-pending">{pending.map((item) => <li key={item.label}><strong>{item.label}</strong> — {item.reason}</li>)}</ul></>}
   </div>;

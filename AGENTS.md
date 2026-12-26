@@ -1,11 +1,11 @@
-﻿# Editorial CMS
+# Editorial CMS
 
-The admin route (/admin) has operational tabs for articles, authors, editions, and Newsletter.
+The admin route (/admin) has operational tabs for articles, authors, editions, Newsletter, and Sitio (public copy and contact).
 
 ## Structure
 
-- **components/AdminStudio.tsx** - Main admin panel with tabs (articles, authors, editions)
-  - Articles tab: queue (CMS drafts), table view (all managed), archived collapsible, and form (create/edit)
+- **components/AdminStudio.tsx** - Main admin panel with tabs (articles, authors, editions, newsletter, site)
+  - Articles tab: homepage board, table view (all managed, no body text), archived collapsible, and a full-view editor that replaces them while open
   - Authors tab: form + registered authors list with avatar, bio, and CRUD
   - Editions tab: form + archive of CMS-managed editions with date, number, summary, links, PDF, and cover
   - Visual displaced-hero indicator via displacedSlugs state and .admin-displaced CSS class
@@ -19,6 +19,7 @@ The admin route (/admin) has operational tabs for articles, authors, editions, a
 
 - **app/api/articles/route.ts** - GET (list), POST (create with placement)
 - **app/api/articles/[slug]/route.ts** - GET (published article), PATCH (update with placement), DELETE (archive)
+- **app/api/site-settings/route.ts** - GET (editor), PATCH (partial, validated by lib/site-settings-model.ts)
 - **app/api/authors/route.ts** - GET (list), POST (create)
 - **app/api/authors/[id]/route.ts** - PATCH (update), DELETE (remove, blocked if articles assigned)
 - **app/api/editions/route.ts** - GET (list), POST (create), PATCH (update)
@@ -103,3 +104,13 @@ To regenerate: run the fpdf2 script in public/docs/gen_guide.py.
 - La prueba focalizada es `npm run test:editorial` y también forma parte de
   `npm test`.
 
+## Identidad y textos: una sola fuente
+
+- Textos visibles, contacto y redes: `SITE_SETTING_FIELDS` en
+  `lib/site-settings-model.ts`, editables en `/admin?tab=site`. No escribir
+  estos valores en JSX; leerlos con `getSiteSettings()`.
+- Dominio, nombre, rutas del menú, logo y PDF: `lib/site-config.ts`.
+- Colores: variables `--orbita-*` (sitio) y `--cms-*` (panel) en
+  `app/globals.css`; no repetir hexadecimales.
+- Categorías: siempre derivadas del archivo con `lib/topics.ts`.
+- Ver `docs/ajustes-del-sitio.md`.

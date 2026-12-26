@@ -1,4 +1,5 @@
-﻿import { routeError } from "../../../lib/api";
+import { readJsonObject, routeError } from "../../../lib/api";
+import { SITE_SHORT_NAME } from "../../../lib/site-config";
 import { sendEmailFlare } from "../../../lib/emailflare";
 import {
   adminGuard,
@@ -13,7 +14,7 @@ import {
   writeAudit,
 } from "../../../lib/newsletter-service";
 
-const GENERIC_RESPONSE = { ok: true, message: "Si el correo es valido, recibiras un enlace de confirmacion." };
+const GENERIC_RESPONSE = { ok: true, message: "Si el correo es válido, recibirás un enlace de confirmacion." };
 
 /** IP confiable del edge. Solo se usa cf-connecting-ip en producción. */
 function trustedClientIp(request: Request): string {
@@ -81,9 +82,9 @@ export async function POST(request: Request) {
       const confirmUrl = `${origin}/api/subscribers/confirm/${encodeURIComponent(subscription.token)}`;
       await sendEmailFlare({
         to: subscription.recipient,
-        subject: "Confirma tu suscripcion a Orbita",
-        html: `<p>Confirma tu suscripcion a Orbita:</p><p><a href="${confirmUrl}">Confirmar suscripcion</a></p>`,
-        text: `Confirma tu suscripcion a Orbita: ${confirmUrl}`,
+        subject: `Confirma tu suscripción a ${SITE_SHORT_NAME}`,
+        html: `<p>Confirma tu suscripción a ${SITE_SHORT_NAME}:</p><p><a href="${confirmUrl}">Confirmar suscripción</a></p>`,
+        text: `Confirma tu suscripción a ${SITE_SHORT_NAME}: ${confirmUrl}`,
         idempotencyKey: `subscriber-confirm:${subscription.subscriberId}:${subscription.token.slice(0, 12)}`,
       });
     }
@@ -111,7 +112,7 @@ export async function PATCH(request: Request) {
   const denied = adminGuard(request);
   if (denied) return denied;
   try {
-    const body = await request.json() as Record<string, unknown>;
+    const body = await readJsonObject(request);
     const id = Number(body.id);
     if (!Number.isInteger(id) || body.status !== "unsubscribed") {
       return Response.json({ error: "Solo se permite suprimir un suscriptor" }, { status: 400 });

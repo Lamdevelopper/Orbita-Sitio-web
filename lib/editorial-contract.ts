@@ -49,7 +49,7 @@ export const EDITION_COLOR_LABELS: Record<EditionColor, string> = {
   blue: "Azul", red: "Rojo", ink: "Tinta",
 };
 /** Presentation caps for public pages so homepage and article routes stay aligned. */
-export const DISPLAY_LIMITS = { featuredStripFallback: 3, homepageFeed: 8, relatedArticles: 2, homepageTopics: 6, articlePageSize: 24 } as const;
+export const DISPLAY_LIMITS = { featuredStripFallback: 3, homepageFeed: 8, relatedArticles: 2, homepageTopics: 6, articlePageSize: 24, categoryChips: 8, searchQuery: 80 } as const;
 /** Migration label for legacy articles without author metadata, not a real person. */
 export const FALLBACK_AUTHOR_NAME = "Equipo Órbita";
 

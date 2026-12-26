@@ -3,9 +3,11 @@ import { getDb } from "../../../../db";
 import { articles, authors, editions } from "../../../../db/schema";
 import { isEditor, routeError } from "../../../../lib/api";
 import { staticEditions, staticArticles } from "../../../../lib/content";
-import { placeArticle } from "../../../../lib/editorial";
+import { createArticle } from "../../../../lib/article-writes";
+import { monthNumber } from "../../../../lib/dates";
+import { adminGuard } from "../../../../lib/newsletter-service";
 import { publicationKey } from "../../../../lib/recent-articles";
-import { ARTICLE_LIMITS, EDITION_LIMITS, FALLBACK_AUTHOR_NAME, editorialSlug, isEditionColor, parseEditionNumber } from "../../../../lib/editorial-contract";
+import { ARTICLE_LIMITS, EDITION_LIMITS, FALLBACK_AUTHOR_NAME, editorialSlug, isEditionColor, normalizeReadingMinutes, parseEditionNumber } from "../../../../lib/editorial-contract";
 
 // Only used when a legacy static article has no author metadata. This is a
 // migration label, not a claim about a real person; profile fields stay empty.
@@ -71,7 +73,8 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  if (!isEditor(request)) return Response.json({ error: "No autorizado" }, { status: 401 });
+  const denied = adminGuard(request);
+  if (denied) return denied;
   try {
     const db = getDb();
     const results: string[] = [];
@@ -82,7 +85,6 @@ export async function POST(request: Request) {
       if (existing) { skipped++; continue; }
 
       const authorId = await getOrCreateAuthor(article.author);
-      const now = new Date();
       // The archive's own date keeps migrated history out of "recently published".
       const dateKey = publicationKey(article);
       // Editions are migrated first (PUT); keep the print-edition relation so edition pages stay populated.
@@ -92,7 +94,8 @@ export async function POST(request: Request) {
           ? or(eq(editions.slug, article.edition), eq(editions.number, archiveNumber))
           : eq(editions.slug, article.edition)).limit(1)
         : [];
-      const [created] = await db.insert(articles).values({
+      // Appends to the slot without colliding with ranks editors already set.
+      await createArticle({
         title: article.title.slice(0, ARTICLE_LIMITS.title),
         slug: article.slug,
         body: bodyToMarkdown(article.body).slice(0, ARTICLE_LIMITS.body),
@@ -102,18 +105,13 @@ export async function POST(request: Request) {
         editionId: edition?.id ?? null,
         heroUrl: article.image || null,
         heroCaption: article.imageCaption || null,
-        homepageSlot: "hidden",
-        homepageRank: 0,
+        sourceLabel: article.sourceLabel?.slice(0, ARTICLE_LIMITS.sourceLabel) || null,
         status: "published",
-        readingMinutes: Math.max(ARTICLE_LIMITS.readingMin, Math.min(ARTICLE_LIMITS.readingMax, article.readingMinutes)),
-        publishedAt: dateKey ? new Date(dateKey) : now,
-        createdAt: now,
-        updatedAt: now,
+        readingMinutes: normalizeReadingMinutes(article.readingMinutes),
+        publishedAt: dateKey ? new Date(dateKey) : new Date(),
         images: [],
         tags: [],
-      }).returning({ id: articles.id });
-      // Appends to the slot without colliding with ranks editors already set.
-      await placeArticle(created.id, article.featured ? "featured" : "feed");
+      }, article.featured ? "featured" : "feed");
       imported++;
       results.push(article.slug);
     }
@@ -123,7 +121,8 @@ export async function POST(request: Request) {
 }
 
 export async function PUT(request: Request) {
-  if (!isEditor(request)) return Response.json({ error: "No autorizado" }, { status: 401 });
+  const denied = adminGuard(request);
+  if (denied) return denied;
   try {
     const db = getDb();
     const results: string[] = [];
@@ -131,16 +130,16 @@ export async function PUT(request: Request) {
 
     const rows = await db.select({ slug: editions.slug, number: editions.number }).from(editions);
     for (const edition of staticEditions) {
-      if (sameEdition(rows, edition)) { skipped++; continue; }
+      const number = parseEditionNumber(edition.number);
+      if (number === undefined || sameEdition(rows, edition)) { skipped++; continue; }
 
-      const months: Record<string, number> = { enero: 0, febrero: 1, marzo: 2, abril: 3, mayo: 4, junio: 5, julio: 6, agosto: 7, septiembre: 8, octubre: 9, noviembre: 10, diciembre: 11 };
-      const monthMatch = edition.slug.match(/^(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)-(\d{4})$/);
-      const publishedAt = monthMatch
-        ? new Date(parseInt(monthMatch[2]), months[monthMatch[1]], 1)
-        : null;
+      const [monthName, year] = edition.slug.split("-");
+      const month = monthNumber(monthName);
+      // Date-only values live at midnight UTC, like the ones saved from the CMS form.
+      const publishedAt = month && /^\d{4}$/.test(year ?? "") ? new Date(Date.UTC(Number(year), month - 1, 1)) : null;
 
       await db.insert(editions).values({
-        number: parseEditionNumber(edition.number) ?? 1,
+        number,
         slug: edition.slug,
         title: edition.title.slice(0, EDITION_LIMITS.title),
         summary: edition.summary.slice(0, EDITION_LIMITS.summary),
@@ -150,7 +149,7 @@ export async function PUT(request: Request) {
         publishedAt,
         createdAt: new Date(),
       });
-      rows.push({ slug: edition.slug, number: parseEditionNumber(edition.number) ?? 1 });
+      rows.push({ slug: edition.slug, number });
       imported++;
       results.push(edition.slug);
     }

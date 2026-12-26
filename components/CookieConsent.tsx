@@ -8,6 +8,9 @@ const key = "orbita-cookie-consent";
 
 export function CookieConsent(){
   const [open,setOpen]=useState<"notice" | "settings" | false>(false);
+  // Último modo visible: permite que el panel salga por donde entró antes de desmontarse.
+  const [shown,setShown]=useState(open);
+  if(open && open!==shown)setShown(open);
   const dialogRef=useRef<HTMLDivElement>(null);
   useEffect(()=>{
     const frame=requestAnimationFrame(()=>{
@@ -39,9 +42,10 @@ export function CookieConsent(){
     return()=>{document.removeEventListener("keydown",onKeyDown);previouslyFocused?.focus();};
   },[open]);
   function save(value:Choice){writeStorage("local",key,value);const secure=location.protocol==="https:"?"; Secure":"";document.cookie=`orbita_consent=${value}; Max-Age=31536000; Path=/; SameSite=Lax${secure}`;setOpen(false);window.dispatchEvent(new CustomEvent("orbita:consent",{detail:value}));}
-  if(!open)return null;
-  const settings = open === "settings";
-  return <div className={settings ? "cookie-shell" : "cookie-shell cookie-notice"} role={settings ? "dialog" : "region"} aria-modal={settings || undefined} aria-labelledby="cookie-title">
+  if(!shown)return null;
+  const settings = shown === "settings";
+  return <div className={settings ? "cookie-shell" : "cookie-shell cookie-notice"} role={settings ? "dialog" : "region"} aria-modal={settings || undefined} aria-labelledby="cookie-title" data-open={open !== false} inert={open === false}
+    onTransitionEnd={(event) => { if (event.target === event.currentTarget && !open) setShown(false); }}>
     <div className="cookie-card" ref={dialogRef} tabIndex={settings ? -1 : undefined}>
       <div><h2 id="cookie-title">Tu privacidad</h2><p>Con tu permiso, medimos qué historias se leen y comparten.</p><a href="/privacidad">Ver detalles de privacidad</a></div>
       <div className="cookie-actions"><Button variant="outline" size="lg" onClick={()=>save("necessary")}>Solo necesarias</Button><Button size="lg" onClick={()=>save("all")}>Aceptar analítica</Button></div>

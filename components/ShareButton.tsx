@@ -11,9 +11,11 @@ export function ShareButton({title}:{title:string}){
       await navigator.clipboard.writeText(location.href);
       track("link_copied");
       setFeedback("Enlace copiado al portapapeles.");
-    }catch{
+    }catch(error){
+      // Cerrar el menú del sistema sin elegir nada no es un fallo.
+      if(error instanceof DOMException&&error.name==="AbortError")return;
       setFeedback("No se pudo compartir; copia la dirección desde la barra del navegador.");
     }
   }
-  return <><Button variant="outline" size="lg" onClick={share}>Compartir artículo <span aria-hidden="true">↗</span></Button>{feedback&&<small className="share-feedback" role="status">{feedback}</small>}</>;
+  return <><Button variant="outline" size="lg" onClick={share}>Compartir artículo <span aria-hidden="true">↗</span></Button>{feedback&&<small className="share-feedback feedback-in" role="status">{feedback}</small>}</>;
 }

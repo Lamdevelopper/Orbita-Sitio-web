@@ -15,7 +15,7 @@ test("la API Codex mantiene una frontera de autorización separada", () => {
 
 test("la automatización queda limitada a borradores ocultos", () => {
   assert.match(route, /\[\"draft\", \"review\"\]/);
-  assert.match(route, /homepageSlot: \"hidden\"/);
+  assert.match(route, /createArticle\(\{[\s\S]+\}, "hidden"\)/);
   assert.match(route, /no puede colocar articulos en portada/);
   assert.match(route, /Idempotency-Key invalido/);
   assert.match(route, /status: 429/);

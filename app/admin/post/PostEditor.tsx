@@ -9,6 +9,7 @@ import {
   type CreatableArticleStatus, type HomepageSlot,
 } from "../../../lib/editorial-contract";
 import { articleSections, parseSubmission, type ParsedSubmission } from "../../../lib/submission";
+import { WRITER_GUIDE_PATH } from "../../../lib/site-config";
 import { ArticlePreview } from "../../../components/ArticleText";
 import { localDateTimeValue } from "../../../components/admin/types";
 
@@ -230,7 +231,7 @@ export function PostEditor({ email }: { email: string }) {
       }).then(readResponse);
       setSavedSlug(data.article?.slug ?? finalSlug);
       setSavedStatus(status);
-      if (data.displacedHeroCount > 0) setProgress("La portada anterior se movió al feed.");
+      if (data.displacedHeroCount > 0) setProgress("La portada anterior pasó a Últimas historias.");
       release(hero);
       imageFiles.forEach(release);
       setSubmission(null);
@@ -262,12 +263,12 @@ export function PostEditor({ email }: { email: string }) {
 
   return <div className="admin-studio">
     <header>
-      <div><span className="eyebrow light">ÓRBITA · MESA EDITORIAL</span><h1>Importar artículo</h1><p>Sesión privada: {email}</p></div>
+      <div><h1>Importar artículo</h1><p>Sesión de {email}</p></div>
       <Link href="/admin">Volver al CMS</Link>
     </header>
     {savedSlug && <p className="admin-message" role="status">
       {savedStatus === "published" ? <>Artículo publicado. <Link href={`/articulos/${savedSlug}`}>Ver artículo</Link></>
-        : <>Artículo guardado como {ARTICLE_STATUS_LABELS[savedStatus].toLowerCase()}. <Link href="/admin">Abrir el CMS</Link></>}
+        : <>Artículo guardado como {ARTICLE_STATUS_LABELS[savedStatus].toLowerCase()}. <Link href={`/admin?articulo=${savedSlug}`}>Abrirlo en el editor</Link></>}
     </p>}
     {progress && <p className="admin-message" role="status">{progress}</p>}
     {error && <p className="admin-message" role="alert">{error}</p>}
@@ -282,7 +283,7 @@ export function PostEditor({ email }: { email: string }) {
           }} />
         </label>
         {filename && <small>{filename}</small>}
-        <a href="/docs/Guia_entrega_articulos_Orbita.pdf">Consultar la guía de entrega</a>
+        <a href={WRITER_GUIDE_PATH}>Consultar la guía de entrega</a>
         <button type="submit" disabled={busy}>Previsualizar</button>
       </form>
 

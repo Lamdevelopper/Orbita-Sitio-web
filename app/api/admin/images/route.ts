@@ -14,8 +14,7 @@ import { adminGuard } from "../../../../lib/newsletter-service";
 type Problem = { label: string; url: string; reason?: string };
 type Fix = { problem: Problem; limit: number; apply: (url: string | null) => Promise<unknown> };
 
-const isLocal = (url: string | null | undefined): url is string => Boolean(url && url.startsWith("/") && !url.startsWith("//"));
-const needsRepair = (url: string | null | undefined): url is string => Boolean(url) && !isLocal(url);
+const needsRepair = (url: string | null | undefined): url is string => Boolean(url) && !(url!.startsWith("/") && !url!.startsWith("//"));
 /** Recorta data: URIs para no mandar kilobytes de base64 al panel. */
 const shortUrl = (url: string) => url.length > 90 ? url.slice(0, 90) + "…" : url;
 

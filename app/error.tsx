@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect } from "react";
 
 export default function Error({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
@@ -13,29 +14,13 @@ export default function Error({ error, reset }: { error: Error & { digest?: stri
   }, [error]);
 
   return (
-    <div className="page-shell listing-page" style={{ textAlign: "center", paddingBlock: 140 }}>
-      <span className="eyebrow">ERROR INESPERADO</span>
-      <h1 style={{ fontFamily: "var(--font-serif)", fontSize: "clamp(3rem, 5vw, 5rem)", fontWeight: 500, lineHeight: ".93", margin: "24px 0" }}>
-        Algo salió mal.
-      </h1>
-      <p style={{ fontSize: "1.16rem", lineHeight: 1.7, maxWidth: 680, marginInline: "auto", color: "#5b6069" }}>
-        El equipo editorial ya fue notificado. Mientras tanto, puedes intentar de nuevo.
-      </p>
-      <button
-        onClick={reset}
-        style={{
-          display: "inline-flex",
-          marginTop: 32,
-          background: "var(--orbita-blue)",
-          color: "white",
-          padding: "14px 24px",
-          fontWeight: 700,
-          border: 0,
-          cursor: "pointer",
-        }}
-      >
-        Intentar de nuevo
-      </button>
+    <div className="page-shell status-page">
+      <h1>Esta página no pudo cargar.</h1>
+      <p>Suele ser algo momentáneo. Vuelve a intentarlo; si continúa, regresa en unos minutos.</p>
+      <div className="status-actions">
+        <button type="button" className="button" onClick={reset}>Intentar de nuevo</button>
+        <Link className="text-link" href="/">Ir a la portada</Link>
+      </div>
     </div>
   );
 }

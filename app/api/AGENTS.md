@@ -75,3 +75,12 @@ Las newsletters usan revisiones: autosave incrementa `revision` y anula `testedR
   filas.
 - Si una fila histórica no trae autor, usa la etiqueta técnica documentada
   `Equipo Órbita` y deja bio/área vacías; no inventa credenciales o afiliaciones.
+
+# Concurrencia y respuestas
+
+- `GET /api/articles?view=list` omite `body` e `images`;
+  `GET /api/articles/[slug]?scope=all` da el artículo completo al editor.
+- PATCH acepta `baseUpdatedAt`: si otra persona guardó antes responde 409 con
+  `code: "stale"`. Devuelve `placements` con las filas reacomodadas, para que el
+  panel no recargue el catálogo. Mover vecinos no cambia su `updatedAt`.
+- Lee el cuerpo con `readJsonObject()` y termina en `routeError()`.

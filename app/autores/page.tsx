@@ -1,6 +1,10 @@
 import type { Metadata } from "next";
 import { getArticles, getAuthors, staticAuthors } from "../../lib/content";
-import { absoluteUrl, jsonLdHtml } from "../../lib/seo";
+import Link from "next/link";
+import { SafeImage } from "../../components/SafeImage";
+import { absoluteUrl, authorArticlesHref, jsonLdHtml } from "../../lib/seo";
+import { SITE_URL } from "../../lib/site-config";
+import { getSiteSettings } from "../../lib/site-settings";
 
 export const metadata: Metadata = { title: "Autores", description: "Las voces del equipo de Divulgación AAFI Aerospace que escriben Órbita.", alternates: { canonical: "/autores" } };
 export const dynamic = "force-dynamic";
@@ -20,14 +24,14 @@ function authorsJsonLd(authors: AuthorProfile[]) {
         jobTitle: author.area,
         description: author.bio,
         url: absoluteUrl(`/autores#${author.slug}`),
-        worksFor: { "@type": "Organization", name: "Órbita · Aerospace AAFI" },
+        worksFor: { "@id": `${SITE_URL}/#organization` },
       },
     })),
   };
 }
 
 export default async function AuthorsPage() {
-  const [roster, articles] = await Promise.all([getAuthors(), getArticles()]);
+  const [roster, articles, settings] = await Promise.all([getAuthors(), getArticles(), getSiteSettings()]);
   const totals = new Map<string, number>();
   for (const { authorSlug } of articles) totals.set(authorSlug, (totals.get(authorSlug) ?? 0) + 1);
   const slugs = new Set(roster.map(({ slug }) => slug));
@@ -35,20 +39,18 @@ export default async function AuthorsPage() {
   const all: AuthorProfile[] = [...roster, ...linkedProfiles].map((author) => ({
     ...author,
     articleCount: totals.get(author.slug) ?? 0,
-  }));
+  })).sort((a, b) => Number(b.articleCount > 0) - Number(a.articleCount > 0));
   return <div className="page-shell listing-page">
     <div className="listing-intro">
-      <span className="eyebrow">VOCES DE ÓRBITA</span>
-      <h1>La ciencia también tiene rostro.</h1>
-      <p>Personas del equipo de Divulgación AAFI Aerospace que convierten preguntas en historias.</p>
+      <h1>{settings.authorsTitle}</h1>
+      <p>{settings.authorsIntro}</p>
     </div>
-    <div className="authors-grid">{all.map((author, index) => <article id={author.slug} key={author.slug}>
-      <div className="author-number">{String(index + 1).padStart(2, "0")}</div>
+    <div className="authors-grid">{all.map((author) => <article id={author.slug} key={author.slug}>
       {author.avatarUrl
-        ? <img className="author-profile-photo" src={author.avatarUrl} alt="" loading="lazy" decoding="async" />
+        ? <SafeImage className="author-profile-photo" src={author.avatarUrl} alt="" />
         : <div className="author-initial" aria-hidden="true">{author.name.charAt(0)}</div>}
-      <h2>{author.name}</h2><span>{author.area}</span><p>{author.bio}</p>
-      <small>{author.articleCount === 1 ? "1 artículo publicado" : `${author.articleCount} artículos publicados`}</small>
+      <h2>{author.name}</h2>{author.area && <span>{author.area}</span>}{author.bio && <p>{author.bio}</p>}
+      {author.articleCount > 0 && <Link href={authorArticlesHref(author.name)}>{author.articleCount === 1 ? "Leer su artículo" : `Leer sus ${author.articleCount} artículos`}</Link>}
     </article>)}</div>
     <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdHtml(authorsJsonLd(all)) }} />
   </div>;

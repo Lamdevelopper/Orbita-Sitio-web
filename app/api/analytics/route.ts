@@ -1,14 +1,8 @@
 import { getDb } from "../../../db";
 import { audienceEvents } from "../../../db/schema";
-import { cleanText, routeError } from "../../../lib/api";
+import { AUDIENCE_EVENT_LABELS } from "../../../lib/audience-events";
+import { cleanText, readJsonObject, routeError } from "../../../lib/api";
 import { checkRateLimit, getClientIp, limits } from "../../../lib/rate-limit";
-
-const allowed = new Set([
-  "page_viewed", "active_read_30_seconds",
-  "article_25_percent", "article_50_percent", "article_75_percent", "article_90_percent",
-  "share_clicked", "link_copied", "related_article_clicked",
-  "edition_opened", "pdf_opened", "pdf_downloaded", "search_used",
-]);
 
 export async function POST(request: Request) {
   try {
@@ -19,9 +13,9 @@ export async function POST(request: Request) {
     const { allowed: ok } = checkRateLimit("analytics:" + ip, limits.analytics);
     if (!ok) return new Response(null, { status: 204 });
 
-    const body = await request.json() as Record<string, unknown>;
+    const body = await readJsonObject(request);
     const eventName = cleanText(body.eventName, 60);
-    if (!allowed.has(eventName)) return Response.json({ error: "Evento no permitido" }, { status: 400 });
+    if (!Object.hasOwn(AUDIENCE_EVENT_LABELS, eventName)) return Response.json({ error: "Evento no permitido" }, { status: 400 });
 
     let referrerHost: string | null = null;
     try { referrerHost = body.referrer ? new URL(String(body.referrer)).hostname : null; } catch { /* ignore */ }

@@ -28,3 +28,20 @@
   edita para `featured`. `ImageField.tsx` es el único campo de imagen del
   admin (subir/pegar/enlace) e `ImageHealth.tsx` repara imágenes externas.
   Ver `docs/portada-e-imagenes-cms.md`.
+
+- `ArticleEditor.tsx` es dueño de su estado (escribir no repinta el catálogo),
+  respalda lo no guardado en el navegador y guarda con Ctrl + S.
+- `catalog-state.ts` anticipa las acciones rápidas con `calculatePlacements()`;
+  `AdminStudio` las envía en fila y recarga solo si alguna falla.
+- `request.ts` es el único `fetch` del coordinador; `Toast.tsx`, el único aviso.
+- `SiteSettingsForm.tsx` se genera desde `SITE_SETTING_FIELDS`.
+- `useSortableList.ts` ordena los destacados arrastrando, con la física pura de
+  `lib/spring.ts`. Parte siempre de la posición visible y conserva la velocidad;
+  no agregar `transition: transform` a `.homepage-board-sortable`. Las flechas
+  de cada tarjeta son la vía de teclado y lector de pantalla.
+- Una acción reversible no pide confirmación: ofrece «Deshacer» en `Toast`.
+  `window.confirm` queda para publicar, borrar y descartar cambios.
+- `Modal.tsx` es la única ventana modal (`<dialog>` nativo: foco, Escape y capa
+  superior). No crear fondos con `position:fixed`; la animación vive en CSS.
+- Las pestañas, los filtros y las filas del catálogo no se animan: se usan
+  decenas de veces al día.

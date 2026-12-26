@@ -1,4 +1,4 @@
-import { routeError } from "../../../../lib/api";
+import { readJsonObject, routeError } from "../../../../lib/api";
 import { adminGuard, editorEmail, getNewsletterSettings, saveNewsletterSettings, writeAudit } from "../../../../lib/newsletter-service";
 
 export async function GET(request: Request) {
@@ -12,7 +12,7 @@ export async function PATCH(request: Request) {
   const denied = adminGuard(request);
   if (denied) return denied;
   try {
-    const body = await request.json() as Record<string, unknown>;
+    const body = await readJsonObject(request);
     const allowed = ["enabled", "organizationName", "postalAddress", "privacyUrl", "contactUrl", "publicBaseUrl"];
     const input = Object.fromEntries(Object.entries(body).filter(([key]) => allowed.includes(key)));
     const settings = await saveNewsletterSettings(input);

@@ -42,9 +42,11 @@ export function CmsHealth({ onMigrated }: { onMigrated: () => Promise<unknown> }
     return <p className="admin-message" role="alert">La base de datos del CMS no responde. El sitio público está mostrando el archivo estático y los cambios no aparecerán hasta que vuelva.</p>;
   }
   if (health.state !== "ok" || (!health.articles && !health.editions)) return null;
-  return <p className="admin-message" role="status">
-    {health.articles} artículos y {health.editions} ediciones del archivo histórico viven solo en el código y no se pueden editar aquí.{" "}
+  return <div className="admin-message admin-message-action" role="status">
+    <p>{[
+      health.articles && (health.articles === 1 ? "1 artículo" : `${health.articles} artículos`),
+      health.editions && (health.editions === 1 ? "1 edición" : `${health.editions} ediciones`),
+    ].filter(Boolean).join(" y ")} del archivo histórico todavía no se pueden editar aquí.{error && ` ${error}`}</p>
     <button type="button" className="admin-secondary-button" disabled={busy} onClick={() => void migrate()}>{busy ? "Migrando…" : "Migrar al CMS"}</button>
-    {error && <> {error}</>}
-  </p>;
+  </div>;
 }

@@ -1,12 +1,7 @@
 import { SITE_URL, SITE_NAME, SITE_ALTERNATE_NAMES, SITE_DESCRIPTION } from "./site-config";
 import type { Article } from "./content";
-
-/** Meses en español tal como aparecen en Article.published ("marzo 2026"). */
-const MONTHS_ES: Record<string, string> = {
-  enero: "01", febrero: "02", marzo: "03", abril: "04", mayo: "05", junio: "06",
-  julio: "07", agosto: "08", septiembre: "09", setiembre: "09", octubre: "10",
-  noviembre: "11", diciembre: "12",
-};
+import { monthNumber } from "./dates";
+import { EDITORIAL_LOCALE } from "./editorial-contract";
 
 /**
  * Convierte la fecha visible ("marzo 2026") a precision de mes ISO 8601
@@ -17,8 +12,8 @@ export function monthYearToIso(published: string | undefined | null): string | u
   if (!published) return undefined;
   const match = published.trim().match(/^([A-Za-zÁÉÍÓÚáéíóúñÑ]+)\.?(?:\s+de)?\s+(\d{4})$/);
   if (!match) return undefined;
-  const month = MONTHS_ES[match[1].toLowerCase()];
-  return month ? `${match[2]}-${month}` : undefined;
+  const month = monthNumber(match[1]);
+  return month ? `${match[2]}-${String(month).padStart(2, "0")}` : undefined;
 }
 
 /** Fecha ISO mas precisa disponible para un articulo (CMS real o mes visible). */
@@ -48,7 +43,7 @@ function organizationNode() {
 }
 
 /** @graph global: identidad de marca para consultas tipo "orbita divulgacion". */
-export function siteJsonLd() {
+export function siteJsonLd(description: string = SITE_DESCRIPTION) {
   return {
     "@context": "https://schema.org",
     "@graph": [
@@ -59,8 +54,8 @@ export function siteJsonLd() {
         url: `${SITE_URL}/`,
         name: SITE_NAME,
         alternateName: [...SITE_ALTERNATE_NAMES],
-        description: SITE_DESCRIPTION,
-        inLanguage: "es-MX",
+        description,
+        inLanguage: EDITORIAL_LOCALE,
         publisher: { "@id": `${SITE_URL}/#organization` },
       },
     ],
@@ -74,9 +69,9 @@ export function newsArticleJsonLd(article: Article, canonicalPath: string) {
     "@type": "NewsArticle",
     headline: article.title,
     description: article.dek,
-    image: [absoluteUrl(article.image)],
+    image: [new URL(article.image, SITE_URL).toString()],
     ...(isoDate ? { datePublished: isoDate, dateModified: isoDate } : {}),
-    inLanguage: "es-MX",
+    inLanguage: EDITORIAL_LOCALE,
     author: {
       "@type": "Person",
       name: article.author,
@@ -106,4 +101,9 @@ export function breadcrumbJsonLd(items: Array<{ name: string; path: string }>) {
       item: absoluteUrl(item.path),
     })),
   };
+}
+
+/** El buscador del archivo también compara la firma, así que sirve como página de artículos de una persona. */
+export function authorArticlesHref(author: string) {
+  return `/articulos?q=${encodeURIComponent(author)}`;
 }

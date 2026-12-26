@@ -19,6 +19,10 @@ const PUBLIC_ROUTES = [
 ];
 
 async function scan(page: Page, label: string) {
+  // El aviso de privacidad entra con una transición: medir a medias da colores
+  // que nadie llega a ver, y a veces lo deja fuera del escaneo.
+  await page.locator(".cookie-shell").waitFor();
+  await page.evaluate(() => Promise.all(document.getAnimations().map((animation) => animation.finished.catch(() => null))));
   const results = await new AxeBuilder({ page }).withTags(SCAN_TAGS).analyze();
   const blocking = results.violations.filter(
     (violation) => violation.impact === "critical" || violation.impact === "serious",

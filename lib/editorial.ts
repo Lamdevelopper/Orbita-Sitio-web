@@ -1,6 +1,8 @@
 import { and, asc, eq, lt, ne, or } from "drizzle-orm";
 import { getDb } from "../db";
 import { articles, editorialLocks } from "../db/schema";
+import { placementStatement } from "./batch-statements";
+import { RequestError } from "./api-errors";
 import { calculatePlacements } from "./editorial-model";
 import { PLACEMENT_LOCK, type ArticleStatus, type HomepageSlot } from "./editorial-contract";
 
@@ -28,7 +30,7 @@ async function acquirePlacementLock(db: ReturnType<typeof getDb>) {
     if (lock) return { owner, leaseExpiresAt };
     await new Promise((resolve) => setTimeout(resolve, PLACEMENT_LOCK.retryDelayMs));
   }
-  throw new Error("No se pudo adquirir el bloqueo editorial");
+  throw new RequestError("Hay otro cambio de portada en curso. Intenta de nuevo en unos segundos.", 503);
 }
 
 async function reconcileArticleUnlocked(
@@ -57,27 +59,21 @@ async function reconcileArticleUnlocked(
     const before = new Map(modelRows.map((row) => [row.id, row]));
     const next = new Map(nextRows.map((row) => [row.id, row]));
 
-    const statements = [];
-    for (const row of nextRows) {
+    const placements = nextRows.filter((row) => {
       const previous = before.get(row.id);
-      const placementChanged = !previous || previous.homepageSlot !== row.homepageSlot || previous.homepageRank !== row.homepageRank;
-      if (!placementChanged && !(row.id === articleId && targetStatus)) continue;
-      statements.push(db.update(articles).set({
-        homepageSlot: row.homepageSlot,
-        homepageRank: row.homepageRank,
-        ...(row.id === articleId && targetStatus ? { status: targetStatus } : {}),
-        updatedAt: now,
-      }).where(eq(articles.id, row.id)));
-    }
+      return !previous || previous.homepageSlot !== row.homepageSlot || previous.homepageRank !== row.homepageRank;
+    });
     const release = db.delete(editorialLocks).where(and(eq(editorialLocks.scope, PLACEMENT_LOCK.scope), eq(editorialLocks.owner, lock.owner)));
-    const [first, ...rest] = statements;
-    if (first) {
-      // D1 batch executes the reconciliation as one ordered unit; no reader can
-      // observe half of a rank rewrite.
-      await db.batch([first, ...rest, release]);
-    } else {
-      await release;
-    }
+    // D1 batch executes the reconciliation as one ordered unit; no reader can
+    // observe half of a rank rewrite. All ranks travel in one JSON parameter:
+    // one UPDATE per row grew with the archive (well over a hundred stories)
+    // toward D1's per-request query limit. Shifted neighbours keep their
+    // updatedAt, which means "last edited", not "moved by someone else".
+    await db.batch([
+      placementStatement(db, placements),
+      db.update(articles).set({ updatedAt: now, ...(targetStatus ? { status: targetStatus } : {}) }).where(eq(articles.id, articleId)),
+      release,
+    ]);
     placementCommitted = true;
 
     const displacedHeroIds = modelRows
@@ -85,7 +81,7 @@ async function reconcileArticleUnlocked(
       .map((row) => row.id);
     const displacedHeroSlugs = currentRows.filter((row) => displacedHeroIds.includes(row.id)).map((row) => row.slug);
     const [article] = await db.select().from(articles).where(eq(articles.id, articleId)).limit(1);
-    return { article, displacedHeroCount: displacedHeroSlugs.length, displacedHeroSlugs };
+    return { article, displacedHeroCount: displacedHeroSlugs.length, displacedHeroSlugs, placements };
   } catch (error) {
     if (error && typeof error === "object") (error as { placementCommitted?: boolean }).placementCommitted = placementCommitted;
     await db.delete(editorialLocks).where(and(eq(editorialLocks.scope, PLACEMENT_LOCK.scope), eq(editorialLocks.owner, lock.owner))).catch(() => undefined);

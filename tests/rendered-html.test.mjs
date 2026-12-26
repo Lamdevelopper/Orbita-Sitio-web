@@ -3,7 +3,7 @@ import { access, readFile } from "node:fs/promises";
 import test from "node:test";
 
 test("ships the Orbita Aerospace AAFI editorial surface", async () => {
-  const [home, layout, header, footer, consent, content, contentModule, editions, styles, dashboard, articlePage] = await Promise.all([
+  const [home, layout, header, footer, consent, content, contentModule, editions, styles, dashboard, articlePage, siteConfig] = await Promise.all([
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/layout.tsx", import.meta.url), "utf8"),
     readFile(new URL("../components/SiteHeader.tsx", import.meta.url), "utf8"),
@@ -15,6 +15,7 @@ test("ships the Orbita Aerospace AAFI editorial surface", async () => {
     readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
     readFile(new URL("../app/admin/analytics/page.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/articulos/[slug]/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../lib/site-config.ts", import.meta.url), "utf8"),
   ]);
   assert.match(home, /NewsletterForm/);
   assert.match(contentModule, /import \{ cmsArticle, cmsArticles, cmsAuthors, cmsEditions, cmsEdition, cmsSnapshot \} from "\.\/cms"/);
@@ -26,10 +27,12 @@ test("ships the Orbita Aerospace AAFI editorial surface", async () => {
   assert.match(editions, /9874b3c7ea/);
   assert.match(editions, /7a7fc16697/);
   assert.match(consent, /Tu privacidad/i);
-  assert.match(layout, /Órbita · Aerospace AAFI/i);
+  assert.match(siteConfig, /SITE_NAME = "Órbita · Aerospace AAFI"/);
+  assert.match(layout, /siteName: SITE_NAME/);
   assert.match(content, /Jorge Ferrer: construir tecnología espacial desde México/i);
   assert.match(editions, /Junio de 2026/i);
-  assert.match(header, /aafi-logo\.svg/i);
+  assert.match(header, /BRAND_LOGO_PATH/);
+  assert.match(siteConfig, /aafi-logo\.svg/);
   assert.match(styles, /analytics-dashboard/i);
   assert.match(dashboard, /getAnalyticsEmails/i);
   assert.match(dashboard, /requireChatGPTUser/i);

@@ -1,12 +1,23 @@
 import type { Metadata } from "next";
-import { SITE_CONTACT } from "../../lib/site-config";
+import { getArticles, getEditions } from "../../lib/content";
+import { DISPLAY_LIMITS } from "../../lib/editorial-contract";
+import { WRITER_GUIDE_PATH } from "../../lib/site-config";
+import { getSiteSettings } from "../../lib/site-settings";
+import { instagramHandle } from "../../lib/site-settings-model";
+import { suggestedCategories } from "../../lib/topics";
+import { BLANK_WRITER_TEMPLATE, exampleWriterTemplate } from "../../lib/writer-template";
+import { CopyButton } from "../../components/CopyButton";
 
 export const metadata: Metadata = {
-  title: "Envía tu artículo · Órbita",
+  title: "Envía tu artículo",
+  alternates: { canonical: "/enviar" },
   description: "Guía para colaborar con la revista Órbita. Aprende a enviar tu artículo usando nuestra plantilla.",
 };
 
-export default function EnviarPage() {
+export default async function EnviarPage() {
+  const [articles, editions, settings] = await Promise.all([getArticles(), getEditions(), getSiteSettings()]);
+  const categories = suggestedCategories(articles, DISPLAY_LIMITS.categoryChips);
+  const example = exampleWriterTemplate({ category: categories[0], edition: editions[0]?.title ?? "La próxima edición" });
   return (
     <div className="listing-page">
       <div className="page-shell">
@@ -22,7 +33,7 @@ export default function EnviarPage() {
         <section className="template-guide">
           <h2>Una carpeta por artículo</h2>
           <p className="lead">
-            Crea una carpeta con un nombre corto, guarda dentro el archivo <code>.txt</code> o <code>.md</code>
+            Crea una carpeta con un nombre corto, guarda dentro el archivo <code>.txt</code> o <code>.md</code>{" "}
             y agrega todas las imágenes originales. El nombre escrito en <code>RUTA:</code> debe ser idéntico
             al nombre del archivo, incluida su extensión.
           </p>
@@ -41,35 +52,7 @@ export default function EnviarPage() {
             Cada campo va en una línea aparte, con el nombre del campo en mayúsculas, dos puntos y el valor.
           </p>
           <div className="template-example">
-            <pre>{`TÍTULO: Mi experiencia en el CanSat Competition 2026
-AUTOR: Tu nombre completo
-CATEGORÍA: Ingeniería
-SUBTÍTULO: Un resumen breve de una o dos frases que enganche al lector.
-EDICIÓN: julio-2026
-
----
-
-## Cómo empezó todo
-
-El primer párrafo introduce el tema y ubica al lector. Aquí puedes contar
-el contexto de tu historia: cómo surgió la idea o qué te motivó.
-
-> Una cita que resuma el corazón de tu artículo.
-
-## El desarrollo
-
-Continúa con los detalles. Explica lo que aprendiste, los retos que
-enfrentaste y cómo los resolviste. Sé específico: menciona nombres,
-lugares, tecnologías y resultados concretos.
-
-[IMAGEN 1]
-RUTA: foto-del-evento.webp
-PIE DE FOTO: Pie de foto descriptivo
-
-## Conclusión
-
-Cierra con una reflexión, una lección aprendida o una idea que quieras
-dejar en quienes te leen.`}</pre>
+            <pre>{example}</pre>
           </div>
         </section>
 
@@ -82,7 +65,7 @@ dejar en quienes te leen.`}</pre>
             </li>
             <li>
               <strong>Escribe tu artículo.</strong> Usa la plantilla de arriba y guarda el resultado como archivo
-              <code> .txt</code> o <code>.md</code>. También puedes pegar el texto directamente en tu mensaje.
+              <code>.txt</code> o <code>.md</code>. También puedes pegar el texto directamente en tu mensaje.
             </li>
             <li>
               <strong>Las secciones con ##</strong> se convierten en subtítulos dentro del artículo. Úsalas para dividir
@@ -97,8 +80,7 @@ dejar en quienes te leen.`}</pre>
               <code> RUTA:</code> y <code>PIE DE FOTO:</code>. Repite con 2, 3 y así sucesivamente.
             </li>
             <li>
-              <strong>Elige una categoría.</strong> Algunas opciones: Ingeniería, Entrevista, Perfil, Aeroespacial,
-              Ciencias espaciales, Biotecnología, Comunidad, Investigación.
+              <strong>Elige una categoría.</strong> Las más usadas en Órbita: {categories.join(", ")}.
             </li>
             <li>
               <strong>Envía la carpeta.</strong> Comprímela como <code>.zip</code> y escríbenos con el asunto
@@ -111,33 +93,11 @@ dejar en quienes te leen.`}</pre>
           <h2>Plantilla lista para copiar</h2>
           <p className="lead">
             Copia este bloque, pégalo en tu editor y reemplaza cada campo con tu contenido.
+            También puedes <a href={WRITER_GUIDE_PATH}>descargar la guía en PDF</a>.
           </p>
           <div className="template-copy">
-            <pre>{`TÍTULO:
-AUTOR:
-CATEGORÍA:
-SUBTÍTULO:
-EDICIÓN:
-
----
-
-## Primer subtítulo
-
-Tu primer párrafo aquí.
-
-> Una cita destacada.
-
-## Segundo subtítulo
-
-Continúa desarrollando tu historia.
-
-[IMAGEN 1]
-RUTA: tu-imagen.webp
-PIE DE FOTO: Pie de foto
-
-## Conclusión
-
-Cierra con una idea que quieras dejar en tus lectores.`}</pre>
+            <CopyButton text={BLANK_WRITER_TEMPLATE} />
+            <pre>{BLANK_WRITER_TEMPLATE}</pre>
           </div>
         </section>
 
@@ -148,8 +108,8 @@ Cierra con una idea que quieras dejar en tus lectores.`}</pre>
             escríbenos. El equipo editorial de Órbita revisa cada propuesta y te respondemos en unos días.
           </p>
           <p>
-            Escríbenos a <a href={`mailto:${SITE_CONTACT.contactEmail}`}>{SITE_CONTACT.contactEmail}</a> o síguenos en{" "}
-            <a href={SITE_CONTACT.instagramUrl} target="_blank" rel="noreferrer">Instagram ({SITE_CONTACT.instagramHandle})</a>.
+            Escríbenos a <a href={`mailto:${settings.contactEmail}`}>{settings.contactEmail}</a> o síguenos en{" "}
+            <a href={settings.instagramUrl} target="_blank" rel="noreferrer">Instagram ({instagramHandle(settings.instagramUrl)})</a>.
           </p>
         </section>
       </div>

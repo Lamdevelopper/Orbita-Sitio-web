@@ -1,15 +1,18 @@
 import type { Metadata } from "next";
-import { SITE_CONTACT } from "../../lib/site-config";
+import { SITE_HOST } from "../../lib/site-config";
+import { getSiteSettings } from "../../lib/site-settings";
+import { instagramHandle } from "../../lib/site-settings-model";
 
 export const metadata: Metadata = {
   title: "Declaración de accesibilidad",
   description: "Estado de accesibilidad del sitio público de Órbita, estándar WCAG 2.2 AA, limitaciones conocidas y canal de retroalimentación.",
+  alternates: { canonical: "/accesibilidad" },
 };
 
-export default function AccesibilidadPage() {
+export default async function AccesibilidadPage() {
+  const settings = await getSiteSettings();
   return (
     <div className="page-shell legal-page">
-      <span className="eyebrow">TRANSPARENCIA</span>
       <h1>Declaración de accesibilidad</h1>
       <p className="lead">
         Queremos que cualquier persona pueda leer Órbita, con o sin tecnologías de asistencia.
@@ -18,7 +21,7 @@ export default function AccesibilidadPage() {
 
       <h2>Alcance</h2>
       <p>
-        Aplica al sitio público de Órbita ({SITE_CONTACT.siteUrl.replace("https://", "")}):
+        Aplica al sitio público de Órbita ({SITE_HOST}):
         portada, artículos, ediciones, autores y páginas informativas. El panel editorial privado
         (<code>/admin</code>), reservado al equipo, queda fuera de este alcance.
       </p>
@@ -64,10 +67,10 @@ export default function AccesibilidadPage() {
       <h2>Retroalimentación</h2>
       <p>
         Si encuentras una barrera de acceso, escríbenos a{" "}
-        <a href={`mailto:${SITE_CONTACT.contactEmail}`}>{SITE_CONTACT.contactEmail}</a>{" "}
+        <a href={`mailto:${settings.contactEmail}`}>{settings.contactEmail}</a>{" "}
         o contáctanos en Instagram{" "}
-        <a href={SITE_CONTACT.instagramUrl} target="_blank" rel="noopener noreferrer">
-          {SITE_CONTACT.instagramHandle} <span aria-hidden="true">↗</span><span className="sr-only">(se abre en una pestaña nueva)</span>
+        <a href={settings.instagramUrl} target="_blank" rel="noopener noreferrer">
+          {instagramHandle(settings.instagramUrl)} <span aria-hidden="true">↗</span><span className="sr-only">(se abre en una pestaña nueva)</span>
         </a>.
         Intentamos responder en un máximo de 10 días hábiles y priorizar las correcciones que afectan la lectura.
       </p>

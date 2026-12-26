@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 import { FormEvent, useState } from "react";
 import { Button } from "./ui/button";
 
@@ -11,13 +11,16 @@ export function NewsletterForm() {
     e.preventDefault();
     setState("saving");
     const fd = new FormData(e.currentTarget);
+    // Sin red, fetch lanza: hay que salir de "saving" para poder reintentar.
     const res = await fetch("/api/subscribers", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ email: fd.get("email") }),
-    });
+      body: JSON.stringify({ email: fd.get("email"), _trap: fd.get("_trap") }),
+    }).catch(() => null);
 
-    if (res.ok) {
+    if (!res) {
+      setState("error");
+    } else if (res.ok) {
       // The public API may send a confirmation link; keep the UI in a pending
       // state so a stored address is not treated as subscribed before opt-in.
       setState("pending");
@@ -60,11 +63,12 @@ export function NewsletterForm() {
         required
         aria-describedby={state === "error" ? "newsletter-error" : undefined}
       />
+      <input className="sr-only" name="_trap" type="text" tabIndex={-1} autoComplete="off" aria-hidden="true" />
       <Button type="submit" size="lg" disabled={state === "saving"}>
-        {state === "saving" ? "Guardando…" : <><span>Quiero recibirla</span> <span aria-hidden="true">→</span></>}
+        {state === "saving" ? "Guardando…" : "Quiero recibirla"}
       </Button>
       {state === "error" && (
-        <small id="newsletter-error" role="alert">No pudimos guardar tu correo. Intenta otra vez.</small>
+        <small id="newsletter-error" role="alert">No pudimos guardar tu correo. Revisa tu conexión e intenta otra vez.</small>
       )}
     </form>
   );
